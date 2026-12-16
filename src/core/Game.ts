@@ -2,7 +2,7 @@ import {
   ACESFilmicToneMapping,
   AmbientLight,
   Clock,
-  Color,
+  PCFSoftShadowMap,
   DirectionalLight,
   FogExp2,
   HemisphereLight,
@@ -12,6 +12,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { daylight } from "../scene/Light";
 import { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
 import { RaceCar } from "../scene/Car";
@@ -40,6 +41,7 @@ export class Game {
   private readonly input = new Input();
   private readonly stage: Stage;
   private readonly car: RaceCar;
+  private readonly sun = new DirectionalLight(0xfff0db, 3.38);
   private readonly speedLines: SpeedLines;
   private readonly hud: HUD;
   private readonly carId: CarDefinition["id"];
@@ -81,6 +83,7 @@ export class Game {
   private aeroLoad = 0;
   private elapsed = 0;
   private raceStarted = false;
+  private ready = false;
   private running = false;
   private paused = false;
   private disposed = false;
@@ -110,49 +113,65 @@ export class Game {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
 
-    this.scene.background = new Color(0x79b1dc);
-    this.scene.fog = new FogExp2(0xc2d8e3, 0.00085);
+    this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
+    this.scene.environmentIntensity = .68;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.scene.fog = new FogExp2(0xbfd2db, 0.00176);
     this.scene.add(this.stage.root, this.car.root, this.speedLines.root);
     this.car.root.position.copy(this.startPose.position);
     this.car.root.rotation.y = this.heading;
 
-    this.scene.add(new HemisphereLight(0xdceeff, 0x455238, 1.35));
-    this.scene.add(new AmbientLight(0xffffff, 0.25));
-    const sun = new DirectionalLight(0xfff3db, 3.6);
-    sun.position.set(-160, 220, 80);
+    this.scene.add(new HemisphereLight(0xdceeff, 0x665d4a, 1.12));
+    this.scene.add(new AmbientLight(0xffffff, 0.14));
+    const sun = this.sun;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -130;
-    sun.shadow.camera.right = 130;
-    sun.shadow.camera.top = 130;
-    sun.shadow.camera.bottom = -130;
+    sun.shadow.camera.left = -45;
+    sun.shadow.camera.right = 45;
+    sun.shadow.camera.top = 45;
+    sun.shadow.camera.bottom = -45;
     sun.shadow.camera.far = 600;
     sun.shadow.bias = -0.0001;
-    sun.shadow.normalBias = 0.035;
+    sun.shadow.normalBias = 0.014;
     sun.shadow.radius = 2;
-    this.scene.add(sun);
+    this.scene.add(sun, sun.target);
+    this.updateSun();
+    this.car.align(.075, 0, 0);
 
-    this.camera.position.copy(this.car.root.position).add(new Vector3(0, 4.6, 9));
+    this.right.set(-this.forward.z, 0, this.forward.x);
+    this.camera.position.copy(this.car.root.position).addScaledVector(this.forward, 4.65).addScaledVector(this.right, -4.35);
+    this.camera.position.y += 1.24;
+    this.lookGoal.copy(this.car.root.position).addScaledVector(this.right, 3.37);
+    this.lookGoal.y += .42;
+    this.camera.lookAt(this.lookGoal);
     this.resize();
     globalThis.addEventListener("resize", this.resize);
     globalThis.addEventListener("keydown", this.onGlobalKey);
   }
 
   async load(): Promise<void> {
-    await Promise.all([this.car.loadGeneratedModel(), this.stage.ready]);
+    await this.car.load();
     if (this.disposed) return;
     // Compile and render behind the loading screen so model uploads and the
-    // single static shadow pass cannot hitch the first visible race frame.
+    // first shadow pass cannot hitch the first visible race frame.
     await this.renderer.compileAsync(this.scene, this.camera);
     if (this.disposed) return;
-    this.renderer.shadowMap.autoUpdate = true;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.ready = true;
     this.renderer.render(this.scene, this.camera);
-    this.renderer.shadowMap.autoUpdate = false;
+  }
+
+  private updateSun(): void {
+    this.sun.target.position.copy(this.car.root.position);
+    this.sun.position.copy(this.sun.target.position);
+    this.sun.position.x += 130;
+    this.sun.position.y += 174;
+    this.sun.position.z -= 162;
   }
 
   start(): void {
     if (this.disposed || this.running) return;
+    this.camera.position.copy(this.car.root.position).addScaledVector(this.forward, -7);
+    this.camera.position.y += 2.8;
     this.running = true;
     this.hud.show();
     this.clock.start();
@@ -169,6 +188,9 @@ export class Game {
   private update(dt: number): void {
     if (this.countdown > 0) {
       this.countdown -= dt;
+      for (let i=0;i<this.stage.startLights.length;i++) {
+        this.stage.startLights[i].emissiveIntensity = this.countdown>.8 && this.countdown<=3.8-i*.57 ? 4 : 0;
+      }
       const display = this.countdown > 2.8 ? "3" : this.countdown > 1.8 ? "2" : this.countdown > 0.8 ? "1" : "GO";
       this.hud.setCountdown(display);
       if (this.countdown <= 0) {
@@ -209,6 +231,12 @@ export class Game {
     if (this.updatedNearest.index > this.progressIndex - 8) this.progressIndex = Math.max(this.progressIndex, this.updatedNearest.index);
     this.car.root.position.y += (this.stage.roadHeight(this.updatedNearest.index) - this.car.root.position.y) * Math.min(1, dt * 12);
     this.car.root.rotation.y = this.heading;
+    this.updateSun();
+    const position = this.car.root.position;
+    const axis = this.stage.tangent(this.nearestIndex);
+    const origin = this.stage.samples[this.nearestIndex];
+    const along = (position.x - origin.x) * axis.x + (position.z - origin.z) * axis.z;
+    this.car.align(origin.y + .075 + along * axis.y, Math.asin(axis.y), this.heading - Math.atan2(-axis.x, -axis.z));
     this.feedback.longitudinalG = this.longitudinalG;
     this.feedback.lateralG = this.lateralG;
     this.feedback.slipAngle = this.slipAngle;
@@ -294,18 +322,18 @@ export class Game {
     this.previousCarPosition.copy(this.car.root.position);
 
     const speedEffect = MathUtils.smoothstep(Math.abs(this.speed), 32, this.topSpeed);
-    const chaseDistance = 7.7 + speedEffect * 1.1 - Math.max(0, -this.longitudinalG) * 0.08;
+    const chaseDistance = 6.95 + speedEffect * .85 - Math.max(0, -this.longitudinalG) * 0.08;
     this.cameraGoal.copy(this.car.root.position).addScaledVector(this.forward, -chaseDistance);
-    this.cameraGoal.y += 3.45;
+    this.cameraGoal.y += this.carId === "model-y" ? 3.18 : 2.65;
     this.right.set(-this.forward.z, 0, this.forward.x);
     this.cameraGoal.addScaledVector(this.right, -this.slipAngle * 1.4);
     const follow = 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
     this.camera.position.lerp(this.cameraGoal, follow);
     this.lookGoal.copy(this.car.root.position).addScaledVector(this.forward, 10.5);
-    this.lookGoal.y += 0.95;
+    this.lookGoal.y -= 1.07;
     this.camera.lookAt(this.lookGoal);
     this.camera.rotateZ(-this.lateralG * 0.0035);
-    const targetFov = 62 + speedEffect * 8;
+    const targetFov = 55 + speedEffect * 9;
     const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 3);
     if (Math.abs(nextFov - this.lastFov) > 0.001) {
       this.camera.fov = nextFov;
@@ -365,6 +393,7 @@ export class Game {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false);
+    if (this.ready && !this.running) this.renderer.render(this.scene, this.camera);
   };
 
   dispose(): void {
@@ -380,6 +409,13 @@ export class Game {
     this.car.dispose();
     this.speedLines.dispose();
     this.stage.dispose();
+    this.sun.shadow.dispose();
+    this.scene.environment?.dispose();
+    // The next circuit reuses this canvas. CanvasTexture uploads leave flipY
+    // enabled, which prevents WebGL from initializing its 3D textures.
+    const gl = this.renderer.getContext();
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.renderer.dispose();
   }
 }

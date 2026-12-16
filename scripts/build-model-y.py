@@ -87,11 +87,11 @@ for o in list(bpy.context.scene.objects):
  bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT');bpy.ops.mesh.normals_make_consistent(inside=False);bpy.ops.object.mode_set(mode='OBJECT');o.select_set(False)
 model_objects=list(bpy.context.scene.objects)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT,'assets/blender/tesla-model-y.blend'))
-bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT,'public/models/tesla-model-y.glb'),export_format='GLB',export_apply=True,export_yup=True,export_extras=True,export_animations=False,export_cameras=False,export_lights=False)
+bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT,'assets/blender/tesla-model-y.glb'),export_format='GLB',export_apply=True,export_yup=True,export_extras=True,export_animations=False,export_cameras=False,export_lights=False)
 # A studio image for checking the exported asset's silhouette and materials.
 bpy.ops.mesh.primitive_plane_add(size=200);floor=bpy.context.object;floor.name='GEO-studio-floor';floor.data.materials.append(mat('MAT-studio',(.10,.135,.16),.85))
 for loc,power,size in [((-4,-5,7),1600,5),((3,4,6),2200,4),((0,-1,7),900,3)]:
  bpy.ops.object.light_add(type='AREA',location=loc);o=bpy.context.object;o.data.energy=power;o.data.shape='DISK';o.data.size=size;o.rotation_euler=(Vector((0,0,.7))-o.location).to_track_quat('-Z','Y').to_euler()
 bpy.ops.object.camera_add(location=(-6.8,-6.5,3.6));cam=bpy.context.object;cam.rotation_euler=(Vector((0,0,.85))-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.type='ORTHO';cam.data.ortho_scale=6.8
 scene=bpy.context.scene;scene.camera=cam;scene.render.engine='CYCLES';scene.cycles.samples=24;scene.render.resolution_x=1100;scene.render.resolution_y=750;scene.render.resolution_percentage=100;scene.world.color=(.22,.22,.22);scene.render.filepath=os.path.join(ROOT,'assets/blender/tesla-model-y.png');bpy.ops.render.render(write_still=True)
-print(json.dumps({'glb_bytes':os.path.getsize(os.path.join(ROOT,'public/models/tesla-model-y.glb')),'triangles':sum(len(o.data.polygons) for o in model_objects if o.type=='MESH')}))
+print(json.dumps({'glb_bytes':os.path.getsize(os.path.join(ROOT,'assets/blender/tesla-model-y.glb')),'triangles':sum(len(o.data.polygons) for o in model_objects if o.type=='MESH')}))

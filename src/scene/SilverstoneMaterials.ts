@@ -1,6 +1,6 @@
+import { randomSource } from "./Light";
 import {
   CanvasTexture,
-  Color,
   DoubleSide,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -20,14 +20,7 @@ export interface SilverstoneMaterials {
   grass: MeshStandardMaterial;
   /** Transparent paint/decal layer for line and rubber-mark details. */
   decal: MeshStandardMaterial;
-  dispose(): void;
 }
-
-// A tiny integer PRNG keeps generated textures stable between runs/builds.
-const randomSource = (seed: number): (() => number) => () => {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 4294967296;
-};
 
 const makeTexture = (
   width: number,
@@ -82,46 +75,99 @@ const surfaceMaterial = (map: CanvasTexture, roughness: number): MeshStandardMat
  * Build the shared GP surface palette without external assets.
  * Both circuits use the same tarmac, runoff, and grass materials.
  */
-export const createSilverstoneMaterials = (): SilverstoneMaterials => {
-  // Restrained colour variation keeps the racing line readable at speed.
-  const asphaltMap = makeTexture(256, 256, (context, random) => {
-    context.fillStyle = "#42474a";
-    context.fillRect(0, 0, 256, 256);
-    // Fine, closely packed aggregate gives motion cues without the large
-    // pale flecks that made the previous surface read like loose gravel.
-    speckles(context, random, 6200, "#899094", 0.7);
-    speckles(context, random, 4400, "#20272b", 0.9);
-    speckles(context, random, 1600, "#adb1af", 0.35);
-  }, 6, 6);
+export const createSilverstoneMaterials = (japan: boolean): SilverstoneMaterials => {
+  // UVs run along the course in X and across the road in Y.
+  const asphaltMap = makeTexture(
+    1024,
+    1024,
+    (context, random) => {
+      const data = context.createImageData(1024, 1024);
+      for (let y = 0; y < 1024; y++) {
+        const strip = random() * 2;
+        for (let x = 0; x < 1024; x++) {
+          const c = 71 + strip + (random() - 0.5) * 53;
+          const i = (1024 * y + x) * 4;
+          data.data[i] = c;
+          data.data[i + 1] = c + 1;
+          data.data[i + 2] = c + 4;
+          data.data[i + 3] = 255;
+        }
+      }
+      context.putImageData(data, 0, 0);
+      for (let i = 0; i < 420; i++) {
+        context.fillStyle = "rgba(12,13,16,.075)";
+        context.fillRect(random() * 1024, random() * 1024, random() * 58, random() * 4);
+      }
+    },
+    1,
+    1,
+  );
 
-  const shoulderMap = makeTexture(256, 256, (context) => {
-    context.fillStyle = "#7e8683";
-    context.fillRect(0, 0, 256, 256);
-  }, 1, 1);
+  const shoulderMap = makeTexture(
+    256,
+    256,
+    (context) => {
+      context.fillStyle = "#7e8683";
+      context.fillRect(0, 0, 256, 256);
+    },
+    1,
+    1,
+  );
 
-  const runoffMap = makeTexture(256, 256, (context) => {
-    context.fillStyle = "#429d92";
-    context.fillRect(0, 0, 256, 256);
-  }, 1, 1);
+  const runoffMap = makeTexture(
+    256,
+    256,
+    (context) => {
+      context.fillStyle = japan ? "#198458" : "#126b99";
+      context.fillRect(0, 0, 256, 256);
+    },
+    1,
+    1,
+  );
 
-  const grassMap = makeTexture(256, 256, (context, random) => {
-    context.fillStyle = "#586d3d";
-    context.fillRect(0, 0, 256, 256);
-    speckles(context, random, 4800, "#8a955a", 1.1);
-    speckles(context, random, 2200, "#364d2c", 1.3);
-  }, 60, 45);
+  const grassMap = makeTexture(
+    256,
+    256,
+    (context, random) => {
+      context.fillStyle = japan ? "#658336" : "#829447";
+      context.fillRect(0, 0, 256, 256);
+      speckles(context, random, 4800, "#8a955a", 1.1);
+      speckles(context, random, 2200, "#364d2c", 1.3);
+    },
+    60,
+    45,
+  );
 
-  const decalMap = makeTexture(256, 64, (context, random) => {
-    context.clearRect(0, 0, 256, 64);
-    // A central paint stroke makes this useful on both narrow lines and grids.
-    context.fillStyle = "rgba(250,248,236,.92)";
-    context.fillRect(0, 25, 256, 14);
-    speckles(context, random, 160, "#b4b7b0", 1.3);
-  }, 1, 1);
-  decalMap.colorSpace = SRGBColorSpace;
+  const decalMap = makeTexture(
+    1024,
+    256,
+    (ctx, random) => {
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      for (const [t, opacity] of [
+        [0, 0],
+        [0.3, 0.14],
+        [0.5, 0.18],
+        [0.7, 0.14],
+        [1, 0],
+      ])
+        g.addColorStop(t, "rgba(9,11,14," + opacity + ")");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 1024, 256);
+      for (let i = 0; i < 120; i++) {
+        const x = random() * 1024;
+        const y = 62 + random() * 84;
+        const width = 25 + random() * 310;
+        ctx.fillStyle = "rgba(9,11,14,.063)";
+        for (const offset of [-23, 23]) {
+          ctx.fillRect(x, y + offset, width, random() * 6);
+        }
+      }
+    },
+    1,
+    1,
+  );
 
-  let disposed = false;
-  const materials: SilverstoneMaterials = {
+  return {
     asphalt: surfaceMaterial(asphaltMap, 0.94),
     shoulder: surfaceMaterial(shoulderMap, 0.88),
     runoff: surfaceMaterial(runoffMap, 0.86),
@@ -129,18 +175,12 @@ export const createSilverstoneMaterials = (): SilverstoneMaterials => {
     decal: new MeshStandardMaterial({
       map: decalMap,
       transparent: true,
-      alphaTest: 0.1,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
       roughness: 0.78,
       depthWrite: false,
     }),
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      [asphaltMap, shoulderMap, runoffMap, grassMap, decalMap].forEach((texture) => texture.dispose());
-      [materials.asphalt, materials.shoulder, materials.runoff, materials.grass, materials.decal].forEach((material) => material.dispose());
-    },
   };
-  return materials;
 };
-
-export const silverstoneSurfaceColor = new Color("#30363a");
