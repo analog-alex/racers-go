@@ -29,17 +29,16 @@ function template(car: CarDefinition): Promise<Group> {
     scene.traverse((node) => {
       if (node instanceof Mesh) node.castShadow = node.receiveShadow = true;
     });
-    const plate = car.id === "model-y";
     const canvas = document.createElement("canvas");
     canvas.width = 512;
-    canvas.height = plate ? 128 : 64;
+    canvas.height = 64;
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = car.id === "retro-force" ? "#ffcc09" : "#003c48";
     ctx.font = "italic 1000 59px Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      plate ? "R G   •   2 0 2 6" : car.id === "formula" ? "R E T R O   F O R C E" : "E – M O D E R N",
+      car.id === "formula" ? "R E T R O   F O R C E" : "E – M O D E R N",
       256,
       canvas.height / 2,
       490,
@@ -47,13 +46,10 @@ function template(car: CarDefinition): Promise<Group> {
     const map = new CanvasTexture(canvas);
     map.colorSpace = SRGBColorSpace;
     const lettering = new Mesh(
-      new PlaneGeometry(plate ? 0.44 : 1, plate ? 0.109 : 0.125),
+      new PlaneGeometry(1, 0.125),
       new MeshStandardMaterial({ map, transparent: true, depthWrite: false }),
     );
-    if (plate) lettering.position.set(0, 0.672, 2.382);
-    else {
-      lettering.position.set(0, 0.919, 2.499);
-    }
+    lettering.position.set(0, 0.919, 2.499);
     scene.getObjectByName("GEO-Chassis")!.add(lettering);
     return scene;
   });
@@ -103,7 +99,7 @@ export class RaceCar {
   async load(): Promise<void> {
     const model = (await template(this.definition)).clone();
     if (this.disposed || this.wheels.length) return;
-    this.chassis.add(model.getObjectByName("GEO-Chassis")!);
+    this.chassis.add(model.getObjectByName("GEO-Chassis")!, model.getObjectByName("GEO-ExteriorCockpit")!);
     this.chassis.traverse((node) => {
       if (node instanceof Mesh && node.material.name === "Rear LED") {
         // Only the light intensity changes per car. Never brighten the preview.

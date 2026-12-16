@@ -33,14 +33,14 @@
         <section class="race-controls" aria-label="Controls guide">
           <div class="race-controls-heading"><span>Driver controls</span><i></i><span>Keyboard</span></div>
           <div class="race-controls-grid">
-            <div class="race-control-card"><kbd>WASD</kbd><span>Drive</span><small>Accelerate / steer</small></div>
-            <div class="race-control-card"><kbd>ARROWS</kbd><span>Drive</span><small>Accelerate / steer</small></div>
+            <div class="race-control-card"><kbd>WASD</kbd><span>Drive</span><small>Or arrow keys</small></div>
+            <div class="race-control-card"><kbd>C</kbd><span>Camera</span><small>Chase / helmet</small></div>
             <div class="race-control-card"><kbd>SPACE</kbd><span>Brake</span><small>Full braking</small></div>
             <div class="race-control-card"><kbd>R</kbd><span>Reset lap</span><small>Same car</small></div>
             <div class="race-control-card"><kbd>ESC</kbd><span>Pause</span><small>Resume</small></div>
           </div>
         </section>
-        <footer class="race-menu-footer"><span>RACERS GO / 2026</span><span>Two circuits / Three machines / One clean lap</span></footer>
+        <footer class="race-menu-footer"><span>RACERS GO / 2026</span><span>Two circuits / Two machines / One clean lap</span></footer>
       </div>
     </section>
 
@@ -99,13 +99,6 @@
             <span class="car-card-description">60s soul. Modern edge. A little lightning for the apex.</span>
             <span class="car-card-meta"><i>302 KM/H</i><i>BALANCED</i><strong>↗</strong></span>
           </button>
-          <button class="car-card model-y-card" type="button" data-car="model-y">
-            <span class="car-preview-shell"><canvas data-car-preview="model-y" width="560" height="300" aria-label="Rotating Tesla Model Y car preview"></canvas><i>3D / LIVE</i></span>
-            <span class="car-card-top"><b>03</b><small>ELECTRIC CROSSOVER</small></span>
-            <span class="car-card-title">Tesla <em>Model Y</em></span>
-            <span class="car-card-description">Quiet power. A different kind of racing line.</span>
-            <span class="car-card-meta"><i>210 KM/H</i><i>ROAD</i><strong>↗</strong></span>
-          </button>
         </div>
         <p class="circuit-footer"><span>SELECT A CAR</span> to continue to stage briefing</p>
       </section>
@@ -123,6 +116,9 @@
         <p id="hero-tagline" class="tagline">Late apexes. Flat kerbs. No room for a lazy lap.</p>
         <button id="start-button" class="primary-button" type="button">
           Start stage <span>↗</span>
+        </button>
+        <button id="camera-button" type="button" aria-pressed="false" aria-label="Toggle helmet camera">
+          <kbd>C</kbd> Camera <span>Chase</span>
         </button>
         <div class="start-controls">
           <span><kbd>WASD</kbd> or <kbd>Arrows</kbd> Drive</span>
@@ -187,7 +183,7 @@
         <p class="kicker">Stage suspended</p>
         <h2>Paused</h2>
         <button id="resume-button" class="primary-button" type="button">Keep driving</button>
-        <p><kbd>Esc</kbd> to resume · <kbd>R</kbd> to restart</p>
+        <p><kbd>Esc</kbd> Resume · <kbd>C</kbd> Camera · <kbd>R</kbd> Restart</p>
       </section>
     </main>
 

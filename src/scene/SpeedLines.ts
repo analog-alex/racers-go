@@ -21,11 +21,7 @@ const DESPAWN_Z = 15;
 /** Half-width of the corridor kept clear so streaks never cut through the car. */
 const CORRIDOR = 3.2;
 
-/**
- * The ramp is expressed as a fraction of the car's own top speed, so the F1 and
- * the road car each get the full effect across their whole range. The floor
- * keeps the slow car from streaking at what is, for it, a gentle cruise.
- */
+// Scale the effect with top speed, keeping gentle cruising below the onset floor.
 const ONSET_FRACTION = 0.22;
 const ONSET_FLOOR = 16;
 const SATURATION_FRACTION = 0.95;

@@ -15,6 +15,7 @@ import {
 import { daylight } from "../scene/Light";
 import { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
+import { Onboard } from "../scene/Onboard";
 import { RaceCar } from "../scene/Car";
 import { SpeedLines } from "../scene/SpeedLines";
 import { Stage } from "../scene/Stage";
@@ -43,6 +44,9 @@ export class Game {
   private readonly car: RaceCar;
   private readonly sun = new DirectionalLight(0xfff0db, 3.38);
   private readonly speedLines: SpeedLines;
+  private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
+  private onboard?: Onboard;
+  private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
   private readonly hud: HUD;
   private readonly carId: CarDefinition["id"];
   private readonly clock = new Clock();
@@ -53,8 +57,8 @@ export class Game {
   private readonly startPose: { position: Vector3; heading: number };
   private readonly previousCarPosition: Vector3;
   private readonly cameraTravel = new Vector3();
-  private readonly topSpeed: number;
-  private readonly formulaDynamics: FormulaDynamics;
+  private readonly topSpeed = 94;
+  private readonly formulaDynamics = new FormulaDynamics();
   private readonly dynamicsInput = {
     dt: 0,
     drive: 0,
@@ -98,10 +102,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition) {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
-    this.topSpeed = carDefinition.performance?.topSpeed ?? 94;
-    this.formulaDynamics = new FormulaDynamics(carDefinition.performance);
     this.speedLines = new SpeedLines(this.topSpeed);
-    this.hud = new HUD(this.stage, carDefinition.id === "model-y");
+    this.hud = new HUD(this.stage);
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
     this.car = new RaceCar(carDefinition);
@@ -138,25 +140,68 @@ export class Game {
     this.updateSun();
     this.car.align(.075, 0, 0);
 
+    this.briefingCamera();
+    this.cameraButton.addEventListener("click", this.toggleCamera);
+    this.updateCameraLabel();
+    this.resize();
+    globalThis.addEventListener("resize", this.resize);
+    globalThis.addEventListener("keydown", this.onGlobalKey);
+  }
+
+  private briefingCamera(): void {
     this.right.set(-this.forward.z, 0, this.forward.x);
     this.camera.position.copy(this.car.root.position).addScaledVector(this.forward, 4.65).addScaledVector(this.right, -4.35);
     this.camera.position.y += 1.24;
     this.lookGoal.copy(this.car.root.position).addScaledVector(this.right, 3.37);
     this.lookGoal.y += .42;
     this.camera.lookAt(this.lookGoal);
-    this.resize();
-    globalThis.addEventListener("resize", this.resize);
-    globalThis.addEventListener("keydown", this.onGlobalKey);
   }
 
   async load(): Promise<void> {
     await this.car.load();
     if (this.disposed) return;
+    this.onboard = new Onboard(this.car, this.carId);
     // Compile and render behind the loading screen so model uploads and the
     // first shadow pass cannot hitch the first visible race frame.
     await this.renderer.compileAsync(this.scene, this.camera);
     if (this.disposed) return;
     this.ready = true;
+    this.applyCamera();
+  }
+
+  private updateCameraLabel(): void {
+    this.cameraButton.setAttribute("aria-pressed", String(this.onboardSelected));
+    this.cameraButton.querySelector("span")!.textContent = this.onboardSelected ? "Helmet" : "Chase";
+    document.body.classList.toggle("onboard", this.onboardSelected);
+  }
+
+  private readonly toggleCamera = (): void => {
+    if (!this.ready || this.disposed || (!this.running && !required("#start-screen").classList.contains("visible"))) return;
+    this.onboardSelected = !this.onboardSelected;
+    sessionStorage.setItem("racers-go-camera", this.onboardSelected ? "onboard" : "chase");
+    this.updateCameraLabel();
+    this.applyCamera();
+  };
+
+  private applyCamera(): void {
+    if (!this.onboard) return;
+    this.onboard.active = this.onboardSelected;
+    this.previousCarPosition.copy(this.car.root.position);
+    this.camera.near = this.onboardSelected ? .035 : .1;
+    this.lastFov = this.camera.fov = this.onboardSelected ? this.onboardFov() : this.running ? 55 : 62;
+    this.camera.updateProjectionMatrix();
+    if (this.onboardSelected || this.running) this.updateCamera(0, false, true);
+    else this.briefingCamera();
+    this.render();
+  }
+
+  private onboardFov(): number {
+    // Preserve the horizon on widescreens and give the tyres room on narrower windows.
+    return MathUtils.clamp(2 * Math.atan(1 / this.camera.aspect) * MathUtils.RAD2DEG, 59, 82);
+  }
+
+  private render(): void {
+    if (this.onboardSelected) this.onboard?.renderMirrors(this.renderer, this.scene, this.elapsed);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -170,9 +215,8 @@ export class Game {
 
   start(): void {
     if (this.disposed || this.running) return;
-    this.camera.position.copy(this.car.root.position).addScaledVector(this.forward, -7);
-    this.camera.position.y += 2.8;
     this.running = true;
+    this.applyCamera();
     this.hud.show();
     this.clock.start();
     this.renderer.setAnimationLoop(this.frame);
@@ -182,7 +226,7 @@ export class Game {
     if (this.disposed || !this.running) return;
     const dt = Math.min(0.04, this.clock.getDelta());
     if (!this.paused) this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.render();
   };
 
   private update(dt: number): void {
@@ -313,7 +357,11 @@ export class Game {
     required<HTMLButtonElement>("#failure-restart-button").focus();
   }
 
-  private updateCamera(dt: number, braking: boolean): void {
+  private updateCamera(dt: number, braking: boolean, snap = false): void {
+    if (this.onboardSelected) {
+      this.onboard?.update(this.camera, this.speed, this.steering, this.lateralG, this.longitudinalG);
+      return;
+    }
     // Carry the camera through the car's translation before smoothing its
     // orientation. Without this feed-forward step, lerp lag grows with speed
     // and makes the car appear progressively smaller.
@@ -324,10 +372,10 @@ export class Game {
     const speedEffect = MathUtils.smoothstep(Math.abs(this.speed), 32, this.topSpeed);
     const chaseDistance = 6.95 + speedEffect * .85 - Math.max(0, -this.longitudinalG) * 0.08;
     this.cameraGoal.copy(this.car.root.position).addScaledVector(this.forward, -chaseDistance);
-    this.cameraGoal.y += this.carId === "model-y" ? 3.18 : 2.65;
+    this.cameraGoal.y += 2.65;
     this.right.set(-this.forward.z, 0, this.forward.x);
     this.cameraGoal.addScaledVector(this.right, -this.slipAngle * 1.4);
-    const follow = 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
+    const follow = snap ? 1 : 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
     this.camera.position.lerp(this.cameraGoal, follow);
     this.lookGoal.copy(this.car.root.position).addScaledVector(this.forward, 10.5);
     this.lookGoal.y -= 1.07;
@@ -366,6 +414,10 @@ export class Game {
 
   private readonly onGlobalKey = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (event.code === "KeyC" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      this.toggleCamera();
+      return;
+    }
     if (event.code === "KeyR") {
       // Carry the car through the reload: restarting keeps the chosen car,
       // exactly as the Retry and Restart stage buttons do.
@@ -391,9 +443,10 @@ export class Game {
 
   private readonly resize = (): void => {
     this.camera.aspect = innerWidth / innerHeight;
+    if (this.onboardSelected) this.camera.fov = this.onboardFov();
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false);
-    if (this.ready && !this.running) this.renderer.render(this.scene, this.camera);
+    if (this.ready && !this.running) this.render();
   };
 
   dispose(): void {
@@ -406,6 +459,9 @@ export class Game {
     globalThis.removeEventListener("resize", this.resize);
     globalThis.removeEventListener("keydown", this.onGlobalKey);
     this.input.dispose();
+    this.cameraButton.removeEventListener("click", this.toggleCamera);
+    document.body.classList.remove("onboard");
+    this.onboard?.dispose();
     this.car.dispose();
     this.speedLines.dispose();
     this.stage.dispose();
