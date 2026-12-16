@@ -12,8 +12,6 @@ export interface CarDefinition {
   handling: string;
   /** Game tuning, not a manufacturer specification. Existing Formula cars retain their defaults. */
   performance?: { topSpeed: number; acceleration: number; braking: number; grip: number; aero: number; wheelbase: number };
-  /** Keep static, detect separate parts, or split the Formula asset at its axle regions. */
-  wheelComponents: "static" | "detect" | "detect-road" | "regions" | "authored";
 }
 
 export const CARS: Record<CarId, CarDefinition> = {
@@ -27,7 +25,6 @@ export const CARS: Record<CarId, CarDefinition> = {
     description: "A precise, lightweight F1 machine built for fast direction changes and tidy exits.",
     topSpeed: "310 KM/H",
     handling: "PRECISION",
-    wheelComponents: "regions",
   },
   "retro-force": {
     id: "retro-force",
@@ -39,7 +36,6 @@ export const CARS: Record<CarId, CarDefinition> = {
     description: "A black-and-yellow love letter to classic Grand Prix cars with today's F1 attitude.",
     topSpeed: "302 KM/H",
     handling: "BALANCED",
-    wheelComponents: "detect",
   },
   "model-y": {
     id: "model-y",
@@ -51,7 +47,6 @@ export const CARS: Record<CarId, CarDefinition> = {
     description: "A stylized electric road car with a relaxed pace, softer cornering, and everyday character.",
     topSpeed: "210 KM/H",
     handling: "ROAD",
-    wheelComponents: "static",
     performance: { topSpeed: 210 / 3.6, acceleration: 0.55, braking: 0.62, grip: 0.72, aero: 0.08, wheelbase: 3.0 },
   },
 };

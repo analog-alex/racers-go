@@ -1,11 +1,5 @@
-import {
-  AmbientLight,
-  Color,
-  DirectionalLight,
-  PerspectiveCamera,
-  Scene,
-  WebGLRenderer,
-} from "three";
+import { AmbientLight, ACESFilmicToneMapping, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import { studioLight } from "./Light";
 import { RaceCar } from "./Car";
 import type { CarDefinition } from "../core/Cars";
 
@@ -20,23 +14,27 @@ export class CarPreview {
   private disposed = false;
   private loaded = false;
 
-  constructor(private readonly canvas: HTMLCanvasElement, definition: CarDefinition) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    definition: CarDefinition,
+  ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.toneMappingExposure = 1.1;
-    this.scene.background = new Color(0x102722);
+    this.scene.environment = studioLight();
+    this.renderer.toneMapping = ACESFilmicToneMapping;
     this.car = new RaceCar(definition);
     this.car.root.position.y = -0.05;
     this.scene.add(this.car.root);
-    this.scene.add(new AmbientLight(0xf8f4df, 2.4));
-    const key = new DirectionalLight(0xffd76b, 4);
+    this.scene.add(new AmbientLight(0xf8f4df, 0.65));
+    const key = new DirectionalLight(0xfff3da, 3.2);
     key.position.set(-4, 7, 5);
     this.scene.add(key);
     const fill = new DirectionalLight(0x8fd9e3, 2.2);
     fill.position.set(5, 3, -4);
     this.scene.add(fill);
-    this.camera.position.set(6.4, 3.35, 6.4);
-    this.camera.lookAt(0, 0.35, 0);
+    this.camera.position.set(6.5, 2.85, -4.7);
+    this.camera.lookAt(0, definition.id === "model-y" ? 0.75 : 0.48, 0);
     this.resize();
     globalThis.addEventListener("resize", this.resize);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -44,7 +42,7 @@ export class CarPreview {
 
   async load(): Promise<void> {
     if (this.disposed || this.loaded) return;
-    await this.car.loadGeneratedModel();
+    await this.car.load();
     if (this.disposed) return;
     this.loaded = true;
     this.resize();
@@ -72,6 +70,7 @@ export class CarPreview {
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.scene.remove(this.car.root);
     this.car.dispose();
+    this.scene.environment?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -83,8 +82,7 @@ export class CarPreview {
     this.lastTime = now;
     this.elapsed += dt;
     this.car.root.rotation.y += dt * 0.34;
-    // The car is parked on a turntable, so it rolls at a standstill: rotating
-    // tyres under a stationary car read as a slipping wheel, not as speed.
+    // The turntable rotates the whole car with stationary wheels.
     this.car.update(0, 0, dt, this.elapsed);
     this.render();
   };
@@ -103,6 +101,7 @@ export class CarPreview {
     const height = Math.max(1, this.canvas.clientHeight || this.canvas.height || 1);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    this.camera.fov = (2 * Math.atan(3.35 / (8 * Math.min(this.camera.aspect, 1.8))) * 180) / Math.PI;
     this.camera.updateProjectionMatrix();
   };
 }

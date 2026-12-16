@@ -46,6 +46,9 @@ const ensurePreviews = (): void => {
       if (generation === previewLoadGeneration && carScreen.classList.contains("visible") && document.visibilityState !== "hidden") {
         preview.start();
       }
+    }).catch(() => {
+      const label = previewCanvas.nextElementSibling;
+      if (label) label.textContent = "Preview unavailable";
     });
     return preview;
   });
@@ -126,6 +129,7 @@ const openCarSelection = (circuit: CircuitDefinition | null = selectedCircuit): 
   document.body.dataset.car = "";
   document.body.dataset.circuit = circuit.id;
   syncUrl();
+  setText("#garage-track", circuit.name);
   showScreen(carScreen);
 };
 
@@ -154,8 +158,13 @@ const openStage = (circuit: CircuitDefinition): void => {
   disposeGame();
   const nextGame = new Game(canvas, circuit, car);
   game = nextGame;
-  void nextGame.load().catch((error) => {
-    if (game === nextGame) console.error("Unable to load race assets.", error);
+  startButton.disabled = true;
+  void nextGame.load().then(() => {
+    if (game === nextGame) startButton.disabled = false;
+  }).catch((error) => {
+    if (game !== nextGame) return;
+    console.error("Unable to load race assets.", error);
+    setText("#hero-tagline", "Couldn't load the race. Choose a car to try again.");
   }).finally(() => {
     if (game === nextGame) loading.classList.remove("visible");
   });
@@ -194,6 +203,12 @@ if (selectedCircuitFromUrl) {
 }
 
 mainStartButton.addEventListener("click", () => openCircuitSelection());
+globalThis.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && mainMenu.classList.contains("visible")) {
+    event.preventDefault();
+    openCircuitSelection();
+  }
+});
 startButton.addEventListener("click", () => {
   if (!game) return;
   startScreen.classList.add("leaving");
