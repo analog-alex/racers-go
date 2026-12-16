@@ -70,8 +70,8 @@ test('the ramp scales to each car, so both use their whole speed range', () => {
     for (let frame = 0; frame < 90; frame++) lines.update(origin, 0, speed, 0, 1 / 60);
     return (lines.root.children[0] as any).material.opacity;
   };
-  // A road car at its own limit reads as fast as an F1 car at its limit...
+  // At either speed limit the effect reaches full strength.
   expect(peak(58, 58)).toBeCloseTo(peak(94, 94), 3);
-  // ...but at the same absolute speed the F1 car, still mid-range, reads calmer.
+  // At the same absolute speed the higher limit produces a weaker effect.
   expect(peak(94, 55)).toBeLessThan(peak(58, 55));
 });

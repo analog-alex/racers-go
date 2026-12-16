@@ -34,7 +34,7 @@ export class CarPreview {
     fill.position.set(5, 3, -4);
     this.scene.add(fill);
     this.camera.position.set(6.5, 2.85, -4.7);
-    this.camera.lookAt(0, definition.id === "model-y" ? 0.75 : 0.48, 0);
+    this.camera.lookAt(0, 0.48, 0);
     this.resize();
     globalThis.addEventListener("resize", this.resize);
     document.addEventListener("visibilitychange", this.onVisibilityChange);

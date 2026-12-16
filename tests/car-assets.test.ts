@@ -18,6 +18,7 @@ for (const car of Object.values(CARS)) {
     const { nodes, meshes, accessors } = JSON.parse(new TextDecoder().decode(json));
     const parts = new Map<string, CarPart>(nodes.map((node: CarPart) => [node.name, node]));
     expect(parts.has("GEO-Chassis")).toBe(true);
+    expect(parts.has("GEO-ExteriorCockpit")).toBe(true);
     for (const id of ["FrontL", "FrontR", "RearL", "RearR"]) {
       const wheel = parts.get("GEO-" + id)!;
       const [x, y, z] = wheel.translation;

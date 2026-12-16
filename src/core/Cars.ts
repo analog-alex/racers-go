@@ -1,4 +1,4 @@
-export type CarId = "formula" | "retro-force" | "model-y";
+export type CarId = "formula" | "retro-force";
 
 export interface CarDefinition {
   id: CarId;
@@ -10,8 +10,6 @@ export interface CarDefinition {
   description: string;
   topSpeed: string;
   handling: string;
-  /** Game tuning, not a manufacturer specification. Existing Formula cars retain their defaults. */
-  performance?: { topSpeed: number; acceleration: number; braking: number; grip: number; aero: number; wheelbase: number };
 }
 
 export const CARS: Record<CarId, CarDefinition> = {
@@ -37,19 +35,13 @@ export const CARS: Record<CarId, CarDefinition> = {
     topSpeed: "302 KM/H",
     handling: "BALANCED",
   },
-  "model-y": {
-    id: "model-y",
-    code: "CAR 03",
-    name: "Tesla Model Y",
-    modelPath: "./models/tesla-model-y.glb",
-    category: "Electric crossover",
-    tagline: "Quiet power. A different kind of racing line.",
-    description: "A stylized electric road car with a relaxed pace, softer cornering, and everyday character.",
-    topSpeed: "210 KM/H",
-    handling: "ROAD",
-    performance: { topSpeed: 210 / 3.6, acceleration: 0.55, braking: 0.62, grip: 0.72, aero: 0.08, wheelbase: 3.0 },
-  },
 };
 
 export const getCar = (id: string | null): CarDefinition =>
-  id === "model-y" ? CARS["model-y"] : id === "retro-force" ? CARS["retro-force"] : CARS.formula;
+  id === "retro-force" ? CARS["retro-force"] : CARS.formula;
+
+export function displayGear(speed: number): string {
+  if (speed < -0.5) return "R";
+  if (speed < 1) return "N";
+  return String(Math.min(8, Math.ceil(speed / 12)));
+}

@@ -1,3 +1,4 @@
+import { displayGear } from "../core/Cars";
 import type { Stage } from "../scene/Stage";
 
 const required = <T extends Element>(selector: string): T => {
@@ -63,15 +64,15 @@ export class HUD {
   private lastCountdown = "";
   private lastMinimapTick = -1;
 
-  constructor(private readonly stage: Stage, private readonly electric = false) {
+  constructor(private readonly stage: Stage) {
     this.root.dataset.circuit = stage.id;
-    this.root.setAttribute("aria-label", electric ? "Electric vehicle telemetry" : "Formula telemetry");
+    this.root.setAttribute("aria-label", "Formula telemetry");
     required<HTMLElement>("#stage-code").textContent = stage.definition.code;
     required<HTMLElement>("#stage-name").textContent = stage.definition.region.toUpperCase();
     required<HTMLElement>("#route-distance").textContent = stage.definition.distance;
     this.progressLabel.textContent = "Lap";
     this.surfaceLabel.textContent = "Tyres";
-    required<HTMLElement>("#surface").textContent = electric ? "ROAD" : "SOFT";
+    required<HTMLElement>("#surface").textContent = "SOFT";
     const stored = Number(localStorage.getItem(`${stage.id}-best`));
     if (stored > 0) this.best.textContent = formatTime(stored);
     this.stage.drawMinimap(this.minimap, 0);
@@ -92,18 +93,17 @@ export class HUD {
   update(data: HUDTelemetry): void {
     const kmh = Math.round(Math.abs(data.speed) * 3.6);
     const absolute = Math.abs(data.speed);
-    const gear = absolute < 1 ? "N" : this.electric ? "D" : String(Math.min(8, Math.max(1, Math.ceil(absolute / 12))));
     const speedText = String(kmh);
     if (speedText !== this.lastSpeed) {
       this.lastSpeed = speedText;
       this.speed.textContent = speedText;
     }
-    const gearText = data.speed < -0.5 ? "R" : gear;
+    const gearText = displayGear(data.speed);
     if (gearText !== this.lastGear) {
       this.lastGear = gearText;
       this.gear.textContent = gearText;
     }
-    const surfaceText = data.offroad ? "GRASS" : this.electric ? "ROAD" : "SOFT";
+    const surfaceText = data.offroad ? "GRASS" : "SOFT";
     if (surfaceText !== this.lastSurface) {
       this.lastSurface = surfaceText;
       this.surface.textContent = surfaceText;
@@ -164,12 +164,12 @@ export class HUD {
       this.lastCornerSpeed = cornerSpeed;
       if (this.cornerSpeed) this.cornerSpeed.textContent = cornerSpeed;
     }
-    const drsText = this.electric ? "—" : data.offroad ? "OFF" : absolute > 55 ? "ARMED" : "OFF";
+    const drsArmed = !data.offroad && absolute > 55;
+    const drsText = drsArmed ? "ARMED" : "OFF";
     if (drsText !== this.lastDrs) {
       this.lastDrs = drsText;
       this.drsStatus.textContent = drsText;
     }
-    const drsArmed = !this.electric && !data.offroad && absolute > 55;
     if (drsArmed !== this.lastDrsArmed) {
       this.lastDrsArmed = drsArmed;
       this.drsStatus.classList.toggle("armed", drsArmed);

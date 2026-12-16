@@ -214,7 +214,7 @@ button { color: inherit; }
 .circuit-footer span { color: var(--paper); }
 .circuit-footer i { margin: 0 8px; color: var(--yellow); font-style: normal; }
 
-.car-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: clamp(24px, 4vh, 60px); }
+.car-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: clamp(24px, 4vh, 60px); }
 .car-card { position: relative; min-height: clamp(380px, 52vh, 510px); padding: 0 28px 23px; border: 1px solid rgba(248,244,223,.42); color: var(--paper); text-align: left; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease; }
 .car-card::before { content: ""; position: absolute; inset: 0; opacity: .65; pointer-events: none; background: linear-gradient(145deg, rgba(255,255,255,.09), transparent 48%), repeating-linear-gradient(90deg, transparent 0 29px, rgba(255,255,255,.04) 30px 31px); }
 .formula-car-card { background: linear-gradient(145deg, rgba(81,85,91,.98), rgba(24,31,37,.98)); }
@@ -496,9 +496,6 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; } }
 
-.model-y-card { background: linear-gradient(145deg, #52616d, #202d38); }
-@media (min-width: 701px) and (max-width: 1050px) { .car-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
 @media (max-width: 700px), (max-height: 570px) {
   #hud .glass-card, #hud #corner-call, #hud .rev-bar { scale: .74; }
   .timing-card { transform-origin: top left; }
@@ -510,3 +507,27 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
 }
 
 .primary-button:disabled { opacity: .5; cursor: default; }
+
+#camera-button {
+  display: inline-flex; align-items: center; gap: 10px; margin: 0 0 0 16px;
+  padding: 11px 14px; border: 1px solid #ffffff72; color: white; background: #071321cb;
+  cursor: pointer; text-transform: uppercase; font: 500 11px "DM Mono", monospace;
+  vertical-align: middle; letter-spacing: .06em;
+}
+#camera-button span { color: #61e5e8; }
+#start-button { vertical-align: middle; }
+#camera-button:hover, #camera-button:focus-visible { border-color: #61e5e8; }
+body.onboard #hud[data-circuit] .route-card {
+  scale: .74; transform-origin: top right; right: 24px; left: auto; top: 24px; bottom: auto;
+  border-radius: 0 0 0 8px; padding-top: 0;
+}
+body.onboard #hud[data-circuit] .route-card::before { display: none; }
+body.onboard #hud[data-circuit] .corner-call { right: 165px; scale: .85; transform-origin: top right; }
+body.onboard #hud .speed-card, body.onboard #hud .rev-bar { display: none; }
+body.onboard #hud .timing-card { scale: .84; transform-origin: top left; }
+@media (max-width: 700px), (max-height: 570px) {
+  #camera-button { display: flex; margin: 10px 0 0; }
+  body.onboard #hud[data-circuit] .route-card { scale: .58; right: 12px; top: 14px; }
+  body.onboard #hud[data-circuit] .corner-call { right: 104px; top: 14px; scale:.66; }
+  body.onboard #hud .timing-card { scale: .68; }
+}
