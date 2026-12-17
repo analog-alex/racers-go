@@ -16,6 +16,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
 import { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
+import { onboardFov } from "../scene/TCam";
 import { Onboard } from "../scene/Onboard";
 import { RaceCar } from "../scene/Car";
 import { SpeedEffect } from "../scene/SpeedEffect";
@@ -161,12 +162,13 @@ export class Game {
   }
 
   async load(): Promise<void> {
-    const [, glove] = await Promise.all([
+    const [, glove, cockpit] = await Promise.all([
       this.car.load(),
       new GLTFLoader().loadAsync("./models/glove.glb"),
+      new GLTFLoader().loadAsync("./models/tcam.glb"),
     ]);
     if (this.disposed) return;
-    this.onboard = new Onboard(this.car, this.carId, glove.scene);
+    this.onboard = new Onboard(this.car, this.carId, glove.scene, cockpit.scene);
     // Compile and render behind the loading screen so model uploads and the
     // first shadow pass cannot hitch the first visible race frame.
     await this.renderer.compileAsync(this.scene, this.camera);
@@ -177,7 +179,7 @@ export class Game {
 
   private updateCameraLabel(): void {
     this.cameraButton.setAttribute("aria-pressed", String(this.onboardSelected));
-    this.cameraButton.querySelector("span")!.textContent = this.onboardSelected ? "Helmet" : "Chase";
+    this.cameraButton.querySelector("span")!.textContent = this.onboardSelected ? "T-cam" : "Chase";
     document.body.classList.toggle("onboard", this.onboardSelected);
   }
 
@@ -194,16 +196,11 @@ export class Game {
     this.onboard.active = this.onboardSelected;
     this.previousCarPosition.copy(this.car.root.position);
     this.camera.near = this.onboardSelected ? .035 : .1;
-    this.lastFov = this.camera.fov = this.onboardSelected ? this.onboardFov() : this.running ? 55 : 62;
+    this.lastFov = this.camera.fov = this.onboardSelected ? onboardFov(this.camera.aspect) : this.running ? 55 : 62;
     this.camera.updateProjectionMatrix();
     if (this.onboardSelected || this.running) this.updateCamera(0, false, true);
     else this.briefingCamera();
     this.render();
-  }
-
-  private onboardFov(): number {
-    // Preserve the horizon on widescreens and give the tyres room on narrower windows.
-    return MathUtils.clamp(2 * Math.atan(1 / this.camera.aspect) * MathUtils.RAD2DEG, 59, 82);
   }
 
   private render(): void {
@@ -293,6 +290,7 @@ export class Game {
     this.feedback.slipAngle = this.slipAngle;
     this.feedback.aeroLoad = this.aeroLoad;
     this.car.update(this.speed, this.steering, dt, this.elapsed, this.feedback);
+    this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
     this.speedLines.update(this.car.root.position, this.heading, this.speed, this.lateralG, dt);
 
     if (this.raceStarted) this.elapsed += dt;
@@ -366,7 +364,7 @@ export class Game {
 
   private updateCamera(dt: number, braking: boolean, snap = false): void {
     if (this.onboardSelected) {
-      this.onboard?.update(this.camera, this.speed, this.steering, this.lateralG, this.longitudinalG);
+      this.onboard?.update(this.camera, this.speed, this.steering);
       return;
     }
     // Carry the camera through the car's translation before smoothing its
@@ -450,7 +448,7 @@ export class Game {
 
   private readonly resize = (): void => {
     this.camera.aspect = innerWidth / innerHeight;
-    if (this.onboardSelected) this.camera.fov = this.onboardFov();
+    if (this.onboardSelected) this.camera.fov = onboardFov(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false);
     if (this.ready && !this.running) this.render();

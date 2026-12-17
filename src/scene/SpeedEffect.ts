@@ -35,8 +35,8 @@ const fragmentShader = /* glsl */ `
     vec2 p = vUv * 2.0 - 1.0;
     float radius = length(p);
     float edge = smoothstep(0.54, 1.04, radius);
-    // The cockpit is fixed to the driver, including the two rear-view mirrors.
-    if (helmet) edge *= smoothstep(-0.30, 0.0, p.y);
+    // Keep the T-cam halo and mirrors clear below the road.
+    if (helmet) edge *= smoothstep(-0.06, 0.22, p.y);
 
     vec3 color = texture2D(frame, vUv).rgb;
     if (edge > 0.0) {
