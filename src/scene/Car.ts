@@ -11,6 +11,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
+import { paintTyre, wheelDeflector } from "./Wheels";
 
 interface CarDynamicsFeedback {
   longitudinalG: number;
@@ -20,9 +21,14 @@ interface CarDynamicsFeedback {
 }
 
 // The garage and race share immutable buffers and materials for the page lifetime.
-const templates = new Map<string, Promise<Group>>();
+interface CarTemplate {
+  scene: Group;
+  deflector: Group;
+}
 
-function template(car: CarDefinition): Promise<Group> {
+const templates = new Map<string, Promise<CarTemplate>>();
+
+function template(car: CarDefinition): Promise<CarTemplate> {
   const cached = templates.get(car.modelPath);
   if (cached) return cached;
   const pending = new GLTFLoader().loadAsync(car.modelPath).then(({ scene }) => {
@@ -51,7 +57,8 @@ function template(car: CarDefinition): Promise<Group> {
     );
     lettering.position.set(0, 0.919, 2.499);
     scene.getObjectByName("GEO-Chassis")!.add(lettering);
-    return scene;
+    const deflector = wheelDeflector(scene.getObjectByName("GEO-FrontR")!.userData.radius);
+    return { scene, deflector };
   });
   templates.set(car.modelPath, pending);
   pending.catch(() => templates.delete(car.modelPath));
@@ -88,6 +95,8 @@ export class RaceCar {
   private readonly ground = new Group();
   private readonly wheels: Object3D[] = [];
   private readonly frontWheels: Object3D[] = [];
+  private readonly tyreMaterials: MeshStandardMaterial[] = [];
+  private readonly roadSpeed = { value: 0 };
   private readonly shadow = contactShadow();
   private disposed = false;
 
@@ -97,8 +106,9 @@ export class RaceCar {
   }
 
   async load(): Promise<void> {
-    const model = (await template(this.definition)).clone();
+    const { scene, deflector } = await template(this.definition);
     if (this.disposed || this.wheels.length) return;
+    const model = scene.clone();
     this.chassis.add(model.getObjectByName("GEO-Chassis")!, model.getObjectByName("GEO-ExteriorCockpit")!);
     this.chassis.traverse((node) => {
       if (node instanceof Mesh && node.material.name === "Rear LED") {
@@ -114,7 +124,13 @@ export class RaceCar {
       axle.add(wheel);
       this.ground.add(axle);
       this.wheels.push(wheel);
-      if (id.startsWith("Front")) this.frontWheels.push(axle);
+      this.tyreMaterials.push(paintTyre(wheel, this.roadSpeed));
+      if (id.startsWith("Front")) {
+        const cover = deflector.clone();
+        cover.scale.x = Math.sign(axle.position.x);
+        axle.add(cover);
+        this.frontWheels.push(axle);
+      }
     }
   }
 
@@ -126,6 +142,7 @@ export class RaceCar {
   }
 
   update(speed: number, steering: number, dt: number, elapsed: number, feedback?: CarDynamicsFeedback): void {
+    this.roadSpeed.value = Math.abs(speed);
     for (const wheel of this.wheels) wheel.rotation.x -= (speed * dt) / wheel.userData.radius;
     for (const wheel of this.frontWheels) wheel.rotation.y = steering * 0.38;
     if (!feedback) return;
@@ -143,6 +160,8 @@ export class RaceCar {
     this.disposed = true;
     this.root.removeFromParent();
     this.rearLight?.dispose();
+    for (const material of this.tyreMaterials) material.dispose();
+    this.tyreMaterials.length = 0;
     this.shadow.material.map?.dispose();
     this.shadow.material.dispose();
     this.shadow.geometry.dispose();
