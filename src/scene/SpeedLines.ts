@@ -92,7 +92,7 @@ export class SpeedLines {
     // Squared ramp holds the effect back at cruising speed and lets it bloom
     // only as the car approaches its top end.
     const eased = intensity * intensity;
-    this.material.opacity = 0.08 + eased * 0.44;
+    this.material.opacity = 0.06 + eased * 0.12;
     this.root.position.copy(carPosition);
     this.root.rotation.y = heading;
 

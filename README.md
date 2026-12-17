@@ -23,11 +23,11 @@ Each stage has split gates, progress tracking, a minimap, a countdown, failure r
 | Accelerate | `W` / `↑` |
 | Steer | `A` / `←`, `D` / `→` |
 | Brake | `Space` |
-| Switch chase / helmet camera | `C` |
+| Switch chase / T-cam | `C` |
 | Reset stage | `R` |
 | Pause / resume | `Esc` |
 
-Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Both cars have a helmet view with working mirrors and steering-wheel telemetry. The selection lasts for the browser tab, including restarts.
+Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Both cars have a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
 
 ## Local development
 
@@ -69,7 +69,33 @@ Both GLBs are ready to use. To rebuild them after editing the meshes in
 bun test
 ```
 
-The exporter uses metres with +Y up, −Z forward and tyre contact at Y = 0.
+The T-cam view uses one Baku glove model mirrored across the yoke. To rebuild
+the glove from the project root, run the following in a fresh Baku session.
+
+```sh
+mkdir -p work
+ba --session racers-glove script --root "$PWD" --params "{\"root\":\"$PWD\"}" tools/build_glove.js
+ba --session racers-glove session.shutdown
+```
+
+This writes `public/models/glove.glb`, a Blender study in `work/glove.blend`
+and a preview in `work/glove-study.png`. The glove uses the yoke's local
+coordinates. Keep the four finger positions aligned with the grips in `Onboard.ts`.
+
+To rebuild the halo, cockpit surround and helmet, run the following in a fresh Baku session.
+
+```sh
+mkdir -p work
+ba --session racers-tcam script --root "$PWD" --params "{\"root\":\"$PWD\"}" tools/build_tcam.js
+ba --session racers-tcam session.shutdown
+```
+
+This exports `public/models/tcam.glb` and saves a Blender study and preview in
+`work/`. The `Halo` mesh is in chassis coordinates. The `Helmet` mesh has a
+local pivot for independent movement. `src/scene/TCam.ts` controls the camera
+mount, helmet motion and team graphics.
+
+The car exporter uses metres with +Y up, −Z forward and tyre contact at Y = 0.
 Each car has a chassis, a separate exterior cockpit and four wheel nodes with radius metadata. The renderer
 steers the front axles, spins the tyres and applies suspension motion to the body.
 Unknown car IDs in saved URLs default to Retro Force.

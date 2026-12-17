@@ -1,4 +1,6 @@
 import { test, expect } from "bun:test";
+import { Mesh, Vector3 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CARS } from "../src/core/Cars";
 
 interface CarPart {
@@ -35,3 +37,30 @@ for (const car of Object.values(CARS)) {
     }
   });
 }
+
+test("the glove wraps around the 32 mm yoke grip and clears the display", async () => {
+  const bytes = await Bun.file("public/models/glove.glb").arrayBuffer();
+  const { scene } = await new GLTFLoader().parseAsync(bytes, "");
+  const points: Vector3[] = [];
+  const materials = new Set<string>();
+  scene.updateMatrixWorld();
+  scene.traverse((part) => {
+    if (!(part instanceof Mesh)) return;
+    materials.add(part.material.name);
+    const positions = part.geometry.getAttribute("position");
+    for (let i = 0; i < positions.count; i++) {
+      points.push(new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part.matrixWorld).multiplyScalar(1000));
+    }
+  });
+  for (const name of ["Team fabric", "Stretch panels", "Race trim"]) expect(materials.has(name)).toBe(true);
+  expect(Math.min(...points.map(p => p.x))).toBeGreaterThan(73);
+  // From index to little finger, test contact on both faces of the grip in mm.
+  for (const [x, y] of [[157, 34], [157, 11], [154, -12], [152, -33]]) {
+    const section = points.filter(p => Math.abs(p.y - y) < 4 && Math.abs(p.x - x) < 8);
+    for (const side of [-1, 1]) {
+      const distance = Math.min(...section.filter(p => p.z * side > 0).map(p => Math.hypot(p.x - x, p.z)));
+      expect(distance).toBeGreaterThan(13);
+      expect(distance).toBeLessThan(18);
+    }
+  }
+});
