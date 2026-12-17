@@ -71,23 +71,26 @@ export function decorateCockpit(model: Group, modern: boolean) {
   const white = "#fffdf2";
 
   const halo = livery(4096, 512, (ctx) => {
+    const ink = modern ? white : team;
     ctx.translate(2048, 0);
-    ctx.fillStyle = team;
+    ctx.fillStyle = modern ? team : "#ffffff";
     ctx.fillRect(-2048, 0, 4096, 512);
-    ctx.fillStyle = "#0a101a";
-    ctx.fillRect(-2048, 316, 4096, 196);
+    if (modern) {
+      ctx.fillStyle = "#0a101a";
+      ctx.fillRect(-2048, 316, 4096, 196);
+    }
     ctx.fillStyle = stripe;
     for (const y of [26, 42, 309]) ctx.fillRect(-2048, y, 4096, 6);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = white;
+    ctx.fillStyle = ink;
     ctx.font = "italic 800 117px Arial, sans-serif";
     for (const side of [-1, 1]) {
       ctx.fillText(modern ? "E–MODERN" : "RETRO FORCE", side * 386, 193, 424);
       ctx.fillText("RACERS  //  GO", side * 1030, 197, 360);
       ctx.fillStyle = stripe;
       for (let i = 0; i < 3; i++) ctx.fillRect(side * (718 + i * 27), 122, 13, 135);
-      ctx.fillStyle = white;
+      ctx.fillStyle = ink;
     }
     ctx.font = "bold 92px Arial, sans-serif";
     ctx.fillText("◆  " + (modern ? "E M" : "R F") + "  ◆", 0, 400, 191);
@@ -100,7 +103,7 @@ export function decorateCockpit(model: Group, modern: boolean) {
     ctx.closePath();
     ctx.fillStyle = stripe;
     ctx.fill();
-    ctx.strokeStyle = white;
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 9;
     ctx.stroke();
     ctx.fillStyle = team;
@@ -197,6 +200,11 @@ export function decorateCockpit(model: Group, modern: boolean) {
   model.traverse((part) => {
     if (!(part instanceof Mesh)) return;
     const material = part.material;
+    if (!modern && material.name === "Halo support") {
+      material.color.setHex(0xffffff);
+      material.metalness = 0;
+      material.roughness = 0.32;
+    }
     if (maps[material.name]) {
       material.map = maps[material.name];
       material.color.setHex(0xffffff);

@@ -26,6 +26,7 @@ const lacquer = finish("Halo paint", [0.012,0.12,0.14], 0.32);
 const deck = finish("Deck paint", [0.015,0.083,0.108], 0.39);
 const shell = finish("Helmet paint", [0.87,0.84,0.75], 0.24);
 const carbon = finish("Carbon", [0.011,0.016,0.024], 0.42, 0.23);
+const support = finish("Halo support", [0.011,0.016,0.024], 0.42, 0.23);
 const seal = finish("Seal", [0.004,0.005,0.009], 0.68);
 const alloy = finish("Titanium", [0.32,0.36,0.4], 0.29, 0.76);
 const glass = finish("Visor", [0.024,0.046,0.078], 0.14, 0.8);
@@ -117,22 +118,22 @@ for (let i=0; i<path.length; i++) {
   if (last) {
     for (let j=0; j<row.length; j++) {
       const k=(j+1)%row.length;
-      face([last[j],last[k],row[k],row[j]],j<11 ? lacquer : carbon);
+      face([last[j],last[k],row[k],row[j]],j<11 ? lacquer : support);
     }
-  } else face([...row].reverse(),carbon);
+  } else face([...row].reverse(),support);
   last=row;
 }
-face(last,carbon);
+face(last,support);
 loft([
   [630,0,-638,30,80],[672,0,-632,26,74],[684,0,-627,19,65],
   [707,0,-617,14,54],[744,0,-601,11,45],[813,0,-580,12,39],
   [843,0,-573,16,43],[858,0,-571,24,46],[868,0,-569,45,48],
   [875,0,-568,76,49],[887,0,-568,100,47]
-],carbon);
+],support);
 loft([[657,0,-632,36,88],[675,0,-632,36,88],[680,0,-632,29,79]],seal);
 for (const s of [-1,1]) {
   loft([[677,28*s,-617,4,4],[680,28*s,-617,4,4],[681,28*s,-617,3,3]],alloy,12);
-  loft([[590,s*295,166,43,76],[648,s*300,166,41,68],[670,s*304,159,35,51]],carbon);
+  loft([[590,s*295,166,43,76],[648,s*300,166,41,68],[670,s*304,159,35,51]],support);
 }
 // Shoulder fairings with an inset carbon return on the cockpit opening.
 // Each station gives Z, deck height, inner and outer edges.
