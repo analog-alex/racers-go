@@ -17,6 +17,7 @@ import { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
 import { Onboard } from "../scene/Onboard";
 import { RaceCar } from "../scene/Car";
+import { SpeedEffect } from "../scene/SpeedEffect";
 import { SpeedLines } from "../scene/SpeedLines";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
@@ -43,6 +44,7 @@ export class Game {
   private readonly stage: Stage;
   private readonly car: RaceCar;
   private readonly sun = new DirectionalLight(0xfff0db, 3.38);
+  private readonly speedEffect = new SpeedEffect();
   private readonly speedLines: SpeedLines;
   private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
   private onboard?: Onboard;
@@ -203,6 +205,7 @@ export class Game {
   private render(): void {
     if (this.onboardSelected) this.onboard?.renderMirrors(this.renderer, this.scene, this.elapsed);
     this.renderer.render(this.scene, this.camera);
+    this.speedEffect.render(this.renderer, this.speed / this.topSpeed, this.elapsed, this.onboardSelected);
   }
 
   private updateSun(): void {
@@ -464,6 +467,7 @@ export class Game {
     this.onboard?.dispose();
     this.car.dispose();
     this.speedLines.dispose();
+    this.speedEffect.dispose();
     this.stage.dispose();
     this.sun.shadow.dispose();
     this.scene.environment?.dispose();

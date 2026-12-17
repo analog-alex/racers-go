@@ -1,0 +1,69 @@
+<!doctype html>
+<title>High-speed camera effect</title>
+<pre id="result">Checking speed effect…</pre>
+<script type="module">
+  import { WebGLRenderer } from "three";
+  import { SpeedEffect } from "/src/scene/SpeedEffect.ts";
+
+  const result = document.querySelector("#result");
+  const renderer = new WebGLRenderer({ antialias: true });
+  const effect = new SpeedEffect();
+  const gl = renderer.getContext();
+  const assert = (condition, message) => { if (!condition) throw Error(message); };
+
+  // Vertical bars provide sharp edges to measure blur independently of the bright strokes.
+  function capture(speed, time, helmet = false) {
+    const { width, height } = renderer.domElement;
+    renderer.setClearColor(0);
+    renderer.clear();
+    renderer.setScissorTest(true);
+    renderer.setClearColor(0xffffff);
+    for (let x = 0; x < width; x += 8) {
+      renderer.setScissor(x, 0, 4, height);
+      renderer.clear();
+    }
+    renderer.setScissorTest(false);
+    effect.render(renderer, speed, time, helmet);
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    assert(gl.getError() === gl.NO_ERROR, "WebGL error");
+    return pixels;
+  }
+
+  try {
+    for (const [width, height] of [[640, 360], [400, 400]]) {
+      renderer.setSize(width, height);
+      const still = capture(0, 0);
+      const early = capture(0.42, 1);
+      const earlyNext = capture(0.42, 1.1);
+      assert(early.some((value, i) => value < still[i] - 3), "Blur should start before the speed lines");
+      assert(early.every((value, i) => value === earlyNext[i]), "Speed lines appeared too early");
+      const fast = capture(1, 1);
+      const next = capture(1, 1.1);
+      const helmet = capture(1, 1, true);
+      const slow = capture(0.35, 2);
+      let blurred = 0, moving = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = 4 * (x + y * width);
+          assert(slow[i] === still[i], "Effect remained after braking");
+          if (Math.hypot(x / width - 0.5, y / height - 0.5) < 0.25) {
+            assert(fast[i] === still[i], "Center lost focus");
+          }
+          if (y < height * 0.3) assert(helmet[i] === still[i], "Cockpit blurred");
+          if (still[i] === 255 && fast[i] < 210) blurred++;
+          if (Math.abs(fast[i] - next[i]) > 10) moving++;
+        }
+      }
+      assert(blurred > width * height * 0.05, "Missing edge blur");
+      assert(moving > 100, "Missing animated streaks");
+    }
+    result.textContent = "PASS";
+  } catch (error) {
+    result.textContent = "FAIL " + error;
+    throw error;
+  } finally {
+    effect.dispose();
+    renderer.dispose();
+  }
+</script>
