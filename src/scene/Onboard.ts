@@ -1,10 +1,10 @@
 import {
   BufferGeometry,
-  CylinderGeometry,
   CanvasTexture,
   CatmullRomCurve3,
   Float32BufferAttribute,
   Group,
+  LatheGeometry,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
@@ -17,6 +17,7 @@ import {
   SRGBColorSpace,
   TorusGeometry,
   TubeGeometry,
+  Vector2,
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
@@ -118,6 +119,17 @@ function halo(parent: Group, modern: boolean) {
   parent.add(new Mesh(geometry, new MeshStandardMaterial({ map, roughness: 0.31 })));
 }
 
+// The forearm pivots inside the glove. Keep the end narrow enough to stay
+// under the binding as the raised wrist bends toward the elbow.
+function raceSleeve(suit: MeshStandardMaterial) {
+  const profile = [
+    [0.053, -0.5], [0.048, 0.02], [0.043, 0.17], [0.044, 0.23],
+    [0.041, 0.26], [0.043, 0.275], [0.04, 0.32], [0.038, 0.35],
+    [0.034, 0.37], [0.033, 0.4], [0.027, 0.45], [0.025, 0.5], [0, 0.51],
+  ];
+  return new Mesh(new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 32), suit);
+}
+
 /** A close-range interior, mounted in the same frame as the sprung chassis. */
 export class Onboard {
   private readonly root = new Group();
@@ -138,11 +150,12 @@ export class Onboard {
   constructor(
     private readonly car: RaceCar,
     id: CarId,
+    glove: Group,
   ) {
     this.root.add(this.mount, this.steering, this.rear);
     this.rear.position.set(0, 1.03, 1.8);
     this.rear.rotation.set(-0.04, Math.PI, 0, "YXZ");
-    this.singleSeater(id === "retro-force");
+    this.singleSeater(id === "retro-force", glove);
     car.chassis.add(this.root);
     this.root.visible = false;
   }
@@ -171,14 +184,22 @@ export class Onboard {
     parent.add(face);
   }
 
-  private singleSeater(modern: boolean) {
+  private singleSeater(modern: boolean, glove: Group) {
     const tub = this.root,
       wheel = this.steering;
     const accent = paint(modern ? 0xffc000 : 0x00848c, 0.27);
     const body = paint(modern ? 0x222431 : 0xfff6e2, 0.27);
-    const glove = paint(modern ? 0x212433 : 0x153844, 0.81);
+    const suit = paint(modern ? 0x212433 : 0x153844, 0.81);
+    if (modern) {
+      glove.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const material = part.material;
+        if (material.name === "Team fabric") material.color.setHex(0x303447);
+        if (material.name === "Stretch panels") material.color.setHex(0x616678);
+        if (material.name === "Race trim") material.color.setHex(0xffc000);
+      });
+    }
     const alloy = paint(0x8c939b);
-    const piping = paint(modern ? 0xfcc711 : 0xfaf1d5);
     const buttons = [accent, paint(0xd91c32), alloy];
     this.mount.position.set(0, 1.13, 0.11);
     halo(tub, modern);
@@ -219,7 +240,7 @@ export class Onboard {
     wheel.position.set(0, 0.743, -0.416);
     wheel.rotation.order = "XYZ";
     wheel.rotation.x = -0.57;
-    box(wheel, this.dark, [0, 0, 0], [0.263, 0.155, 0.037], 0.018);
+    box(wheel, this.dark, [0, 0, 0], [0.232, 0.155, 0.037], 0.018);
     box(wheel, alloy, [0, 0.014, 0.019], [0.153, 0.086, 0.009], 0.004);
     this.screen(wheel, [0, 0.014, 0.024], 0.146);
     for (const side of [-1, 1]) {
@@ -242,40 +263,34 @@ export class Onboard {
       box(tub, this.dark, [side * 0.564, 0.733, -0.573], [0.19, 0.078, 0.024], 0.011);
       this.mirror([side * 0.564, 0.733, -0.56], 0.175, 0.061, side < 0 ? 0 : 0.54, side < 0 ? 0.46 : 1);
       // The palms, thumbs and controls rotate with the rim.
-      tube(wheel, this.dark, 0.017, [
+      tube(wheel, this.dark, 0.016, [
         [side * 0.09, 0.061, 0],
         [side * 0.149, 0.066, 0],
-        [side * 0.157, 0.026, 0],
-        [side * 0.152, -0.056, 0],
+        [side * 0.157, 0.036, 0],
+        [side * 0.157, 0.011, 0],
+        [side * 0.154, -0.012, 0],
+        [side * 0.152, -0.033, 0],
+        [side * 0.146, -0.056, 0],
         [side * 0.1, -0.068, 0],
       ]);
-      box(wheel, glove, [side * 0.154, -0.006, 0.011], [0.073, 0.108, 0.073], 0.035);
-      box(wheel, glove, [side * 0.125, 0.004, 0.046], [0.033, 0.071, 0.036], 0.016).rotation.z = side * 0.47;
-      box(wheel, glove, [side * 0.162, -0.082, 0.041], [0.081, 0.115, 0.08], 0.034).rotation.x = -0.55;
-      const sleeve = new Mesh(new CylinderGeometry(0.04, 0.053, 1, 16), glove);
+      const hand = side === 1 ? glove : glove.clone();
+      hand.scale.x = side;
+      wheel.add(hand);
+      const sleeve = raceSleeve(suit);
       tub.add(sleeve);
       this.sleeves.push({
         mesh: sleeve,
-        wrist: new Vector3(side * 0.162, -0.095, 0.05),
-        elbow: new Vector3(side * 0.169, 0.555, -0.116),
+        wrist: new Vector3(side * 0.168, -0.068, 0.056),
+        elbow: new Vector3(side * 0.197, 0.555, -0.116),
       });
-      box(wheel, piping, [side * 0.161, -0.059, 0.077], [0.053, 0.009, 0.007], 0.003).rotation.x = -0.55;
-      tube(wheel, piping, 0.0018, [
-        [side * 0.142, 0.04, 0.043],
-        [side * 0.166, 0.031, 0.047],
-        [side * 0.181, -0.012, 0.037],
-        [side * 0.174, -0.042, 0.045],
-      ]);
-      for (let k = 0; k < 3; k++) {
-        box(wheel, glove, [side * (0.141 + 0.014 * k), 0.024, 0.044], [0.013, 0.028, 0.011], 0.005).rotation.z =
-          side * 0.16;
-      }
-      for (let k = 0; k < 2; k++) {
-        box(wheel, piping, [side * (0.15 + 0.01 * k), -0.019, 0.048], [0.005, 0.016, 0.002], 0.001).rotation.z = -0.49;
-      }
+      // Thumb switch sits just above the fingertip on the upper spoke.
+      box(wheel, this.dark, [side * 0.131, 0.061, 0.008], [0.064, 0.044, 0.036], 0.016);
+      const switchCap = new Mesh(new SphereGeometry(0.01, 16, 10), buttons[1]);
+      switchCap.position.set(side * 0.135, 0.061, 0.026);
+      wheel.add(switchCap);
       for (let i = 0; i < 3; i++) {
         const key = new Mesh(new SphereGeometry(0.009, 12, 8), buttons[i]);
-        key.position.set(side * 0.099, 0.044 - i * 0.034, 0.023);
+        key.position.set(side * 0.093, 0.048 - i * 0.033, 0.023);
         wheel.add(key);
       }
       const knob = new Mesh(new TorusGeometry(0.014, 0.004, 8, 24), accent);
@@ -301,6 +316,9 @@ export class Onboard {
     this.steering.rotation.z = steering * 0.86;
     this.steering.updateMatrix();
     for (const { mesh, wrist, elbow } of this.sleeves) {
+      // Let the outside elbow open as that hand rises.
+      const side = Math.sign(wrist.x);
+      elbow.x = side * (0.197 + 0.049 * Math.max(0, side * steering));
       this.wrist.copy(wrist).applyMatrix4(this.steering.matrix);
       mesh.position.lerpVectors(elbow, this.wrist, 0.5);
       this.direction.subVectors(this.wrist, elbow);

@@ -69,7 +69,20 @@ Both GLBs are ready to use. To rebuild them after editing the meshes in
 bun test
 ```
 
-The exporter uses metres with +Y up, −Z forward and tyre contact at Y = 0.
+The helmet view uses one Baku glove model mirrored across the yoke. To rebuild
+the glove from the project root, run the following in a fresh Baku session.
+
+```sh
+mkdir -p work
+ba --session racers-glove script --root "$PWD" --params "{\"root\":\"$PWD\"}" tools/build_glove.js
+ba --session racers-glove session.shutdown
+```
+
+This writes `public/models/glove.glb`, a Blender study in `work/glove.blend`
+and a preview in `work/glove-study.png`. The glove uses the yoke's local
+coordinates. Keep the four finger positions aligned with the grips in `Onboard.ts`.
+
+The car exporter uses metres with +Y up, −Z forward and tyre contact at Y = 0.
 Each car has a chassis, a separate exterior cockpit and four wheel nodes with radius metadata. The renderer
 steers the front axles, spins the tyres and applies suspension motion to the body.
 Unknown car IDs in saved URLs default to Retro Force.

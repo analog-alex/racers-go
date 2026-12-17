@@ -12,6 +12,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
 import { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
@@ -160,9 +161,12 @@ export class Game {
   }
 
   async load(): Promise<void> {
-    await this.car.load();
+    const [, glove] = await Promise.all([
+      this.car.load(),
+      new GLTFLoader().loadAsync("./models/glove.glb"),
+    ]);
     if (this.disposed) return;
-    this.onboard = new Onboard(this.car, this.carId);
+    this.onboard = new Onboard(this.car, this.carId, glove.scene);
     // Compile and render behind the loading screen so model uploads and the
     // first shadow pass cannot hitch the first visible race frame.
     await this.renderer.compileAsync(this.scene, this.camera);
