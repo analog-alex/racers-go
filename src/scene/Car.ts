@@ -12,19 +12,15 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
 import { liveries } from "./Livery";
-import { paintTyre, wheelDeflector } from "./Wheels";
-
-interface CarDynamicsFeedback {
-  longitudinalG: number;
-  lateralG: number;
-  slipAngle: number;
-  aeroLoad: number;
-}
+import { mountHardware, paintTyre, wheelDeflector, wheelHardware } from "./Wheels";
+import { HUBS, type Hub } from "../core/WheelDynamics";
+import type { VehicleFrame } from "../core/FormulaDynamics";
 
 // The garage and race share immutable buffers and materials for the page lifetime.
 interface CarTemplate {
   scene: Group;
   deflector: Group;
+  hardware: ReturnType<typeof wheelHardware>;
 }
 
 const templates = new Map<string, Promise<CarTemplate>>();
@@ -58,8 +54,9 @@ function template(car: CarDefinition): Promise<CarTemplate> {
     );
     lettering.position.set(0, 0.919, 2.499);
     scene.getObjectByName("GEO-Chassis")!.add(lettering);
-    const deflector = wheelDeflector(scene.getObjectByName("GEO-FrontR")!.userData.radius);
-    return { scene, deflector };
+    const front = scene.getObjectByName("GEO-FrontR")!;
+    const rear = scene.getObjectByName("GEO-RearR")!;
+    return { scene, deflector: wheelDeflector(front.userData.radius), hardware: wheelHardware(front, rear) };
   });
   templates.set(car.modelPath, pending);
   pending.catch(() => templates.delete(car.modelPath));
@@ -97,7 +94,8 @@ export class RaceCar {
   private readonly wheels: Object3D[] = [];
   private readonly frontWheels: Object3D[] = [];
   private readonly tyreMaterials: MeshStandardMaterial[] = [];
-  private readonly roadSpeed = { value: 0 };
+  readonly hubs: Hub[] = [];
+  private readonly angularSpeeds = HUBS.map(() => ({ value: 0 }));
   private readonly shadow = contactShadow();
   private disposed = false;
 
@@ -107,7 +105,7 @@ export class RaceCar {
   }
 
   async load(): Promise<void> {
-    const { scene, deflector } = await template(this.definition);
+    const { scene, deflector, hardware } = await template(this.definition);
     if (this.disposed || this.wheels.length) return;
     const model = scene.clone();
     this.chassis.add(model.getObjectByName("GEO-Chassis")!, model.getObjectByName("GEO-ExteriorCockpit")!);
@@ -117,15 +115,18 @@ export class RaceCar {
         this.rearLight = node.material = node.material.clone();
       }
     });
-    for (const id of ["FrontL", "FrontR", "RearL", "RearR"]) {
+    for (const id of HUBS) {
       const axle = new Group();
       const wheel = model.getObjectByName("GEO-" + id)!;
       axle.position.copy(wheel.position);
       wheel.position.setScalar(0);
       axle.add(wheel);
       this.ground.add(axle);
+      const { x, z } = axle.position;
+      this.hubs.push({ x, z, radius: wheel.userData.radius });
+      mountHardware(hardware, axle, wheel, id.startsWith("Front"));
+      this.tyreMaterials.push(paintTyre(wheel, this.angularSpeeds[this.wheels.length]));
       this.wheels.push(wheel);
-      this.tyreMaterials.push(paintTyre(wheel, this.roadSpeed));
       if (id.startsWith("Front")) {
         const cover = deflector.clone();
         cover.scale.x = Math.sign(axle.position.x);
@@ -142,12 +143,17 @@ export class RaceCar {
     this.ground.rotation.z = slope * Math.sin(relativeHeading);
   }
 
-  update(speed: number, steering: number, dt: number, elapsed: number, feedback?: CarDynamicsFeedback): void {
-    this.roadSpeed.value = Math.abs(speed);
-    for (const wheel of this.wheels) wheel.rotation.x -= (speed * dt) / wheel.userData.radius;
-    for (const wheel of this.frontWheels) wheel.rotation.y = steering * 0.38;
+  update(speed: number, steering: number, dt: number, elapsed: number, feedback?: VehicleFrame): void {
+    for (let i = 0; i < this.wheels.length; i++) {
+      const wheel = this.wheels[i];
+      const state = feedback?.wheels[i];
+      const omega = state?.omega ?? speed / wheel.userData.radius;
+      this.angularSpeeds[i].value = Math.abs(omega);
+      wheel.rotation.x = state ? -state.angle : wheel.rotation.x - omega * dt;
+    }
+    for (const wheel of this.frontWheels) wheel.rotation.y = feedback?.steeringAngle ?? steering * 0.38;
     if (!feedback) return;
-    if (this.rearLight) this.rearLight.emissiveIntensity = feedback.longitudinalG < -0.4 ? 5 : 0.85;
+    if (this.rearLight) this.rearLight.emissiveIntensity = feedback.braking ? 5 : 0.85;
     const vibration = Math.sin(elapsed * 44) * MathUtils.clamp(Math.abs(speed) / 94, 0, 1) * 0.003;
     const body = this.chassis;
     const follow = Math.min(1, dt * 12);

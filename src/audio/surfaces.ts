@@ -111,6 +111,10 @@ export function kerbPulseHarmonics(phaseRad = 0, harmonics = 12): { real: Float3
 }
 
 export interface SurfaceInput {
+  /** Excess tread speed (m/s), braking slip fraction, and rear carrier Hz. */
+  spin?: number;
+  lockup?: number;
+  wheelHz?: number;
   speed: number;
   topSpeed: number;
   steering: number;
@@ -221,7 +225,7 @@ export class SurfaceState {
     const slipUtil = clamp(Math.abs(input.slipAngle) / Math.max(1e-4, maxSlipAngle), 0, 1);
     const latLimitG = (13 + aeroLoad * 34) / 9.81;
     const latUtil = clamp(Math.abs(input.lateralG) / latLimitG, 0, 1);
-    const wheelHz = v / REAR_TYRE_CIRCUMFERENCE_M;
+    const wheelHz = input.wheelHz ?? v / REAR_TYRE_CIRCUMFERENCE_M;
 
     // Exact kerb tyre overlap multiplied by the precomputed drawn-kerb mask.
     const absSide = Math.abs(input.side);
@@ -287,10 +291,11 @@ export class SurfaceState {
       smoothstep(v, 9, 20) *
       (1 - 0.85 * offroadMix) *
       kerbSquealDuck;
-    const brakeEngaged = input.braking && input.longitudinalG < -1.0;
+    const spin = smoothstep(input.spin ?? 0, 0.8, 6);
+    const brakeEngaged = input.braking && Math.abs(input.longitudinalG) > 1.0;
     const brakeChatterBoost = brakeEngaged && latUtil > 0.8 ? 1.15 : 1.0;
-    const squealGain = clamp(0.115 * squealDrive * brakeChatterBoost, 0, 0.13);
-    const squealHz = 700 + 1100 * slipUtil;
+    const squealGain = clamp(0.115 * Math.max(squealDrive, spin * asphaltMix) * brakeChatterBoost, 0, 0.13);
+    const squealHz = 700 + 1100 * Math.max(slipUtil, spin);
     const squealPan = clamp(input.lateralG / 5, -0.6, 0.6);
 
     // Carbon-ceramic brake whine (asymmetric gate avoids pedal-release clicks).
@@ -302,8 +307,7 @@ export class SurfaceState {
     const brakeWhineHz = 1180 + 1520 * Math.pow(speedRatio, 0.85);
 
     // Lockup / flat-spot scrub under heavy braking + slip.
-    const lockupTrigger = brakeEngaged && (slipUtil > 0.78 || (v < 9 && Math.abs(input.steering) > 0.25));
-    const lockupAmount = lockupTrigger ? clamp((slipUtil - 0.6) * 2.5, 0.35, 1) : 0;
+    const lockupAmount = input.braking ? smoothstep(input.lockup ?? 0, 0.12, 0.95) : 0;
     const lockupGain = 0.075 * lockupAmount * smoothstep(v, 2, 16) * (1 - 0.7 * offroadMix);
 
     // Speed-locked kerb rumble bed.

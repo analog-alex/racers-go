@@ -1,3 +1,4 @@
+import { POWERTRAINS, type PowertrainSpec } from "../core/Powertrains";
 import type { CarId } from "../core/Cars";
 
 export interface FormantBand {
@@ -6,21 +7,11 @@ export interface FormantBand {
   readonly gainDb: number;
 }
 
-export interface EngineSpec {
+export interface EngineSpec extends PowertrainSpec {
   readonly id: CarId;
   readonly label: string;
   readonly cylinders: number;
-  readonly idleRpm: number;
-  readonly redlineRpm: number;
-  readonly finalDrive: number;
-  readonly gearRatios: readonly [number, number, number, number, number, number, number, number];
-  readonly upshiftFraction: number;
-  readonly downshiftFraction: number;
-  readonly brakingDownshiftMultiplier: number;
-  readonly shiftDwellSec: number;
-  readonly cutDurationSec: number;
   readonly cutFloor: number;
-  readonly blipDurationSec: number;
   readonly limiterFloor: number;
   readonly limiterRateMinHz: number;
   readonly limiterRateMaxHz: number;
@@ -34,7 +25,6 @@ export interface EngineSpec {
   readonly saturationBase: number;
   readonly saturationLoad: number;
   readonly formants: readonly FormantBand[];
-  readonly hasTurbo: boolean;
   readonly turboGain: number;
   readonly turboBaseHz: number;
   readonly turboSpanHz: number;
@@ -49,30 +39,14 @@ export interface EngineSpec {
   readonly waveSeed: number;
 }
 
-/** 18" F1 rear tyre rolling circumference (~720 mm diameter), in metres. */
-export const TYRE_CIRCUMFERENCE_M = 2.262;
-
-const V6_GEAR_RATIOS = [8.0, 6.38, 5.08, 4.05, 3.23, 2.57, 2.05, 1.64] as const;
-const V12_GEAR_RATIOS = [8.88, 7.15, 5.76, 4.64, 3.74, 3.01, 2.42, 1.95] as const;
-const V10_GEAR_RATIOS = [8.55, 6.86, 5.5, 4.42, 3.55, 2.85, 2.29, 1.84] as const;
-
 export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
   // CarId "formula" is named "Retro Force" — Modern V6 turbo-hybrid
   formula: {
+    ...POWERTRAINS["formula"],
     id: "formula",
     label: "Retro Force",
     cylinders: 6,
-    idleRpm: 4000,
-    redlineRpm: 15000,
-    finalDrive: 3.6,
-    gearRatios: V6_GEAR_RATIOS,
-    upshiftFraction: 0.96,
-    downshiftFraction: 0.52,
-    brakingDownshiftMultiplier: 1.11,
-    shiftDwellSec: 0.11,
-    cutDurationSec: 0.06,
     cutFloor: 0.06,
-    blipDurationSec: 0.11,
     limiterFloor: 0.18,
     limiterRateMinHz: 22,
     limiterRateMaxHz: 38,
@@ -90,10 +64,9 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
       { frequency: 620, q: 2.4, gainDb: 9 },
       { frequency: 1900, q: 1.1, gainDb: 4 },
     ],
-    hasTurbo: true,
     turboGain: 0.085,
     turboBaseHz: 950,
-    turboSpanHz: 5400,
+    turboSpanHz: 1450,
     hasErs: true,
     ersOrder: 11.5,
     ersGain: 0.045,
@@ -107,20 +80,11 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
 
   // CarId "retro-force" is named "E-Modern" — Classic GP V12 with modern edge
   "retro-force": {
+    ...POWERTRAINS["retro-force"],
     id: "retro-force",
     label: "E-Modern",
     cylinders: 12,
-    idleRpm: 3400,
-    redlineRpm: 18000,
-    finalDrive: 3.7,
-    gearRatios: V12_GEAR_RATIOS,
-    upshiftFraction: 0.96,
-    downshiftFraction: 0.52,
-    brakingDownshiftMultiplier: 1.12,
-    shiftDwellSec: 0.095,
-    cutDurationSec: 0.092,
     cutFloor: 0.02,
-    blipDurationSec: 0.14,
     limiterFloor: 0.04,
     limiterRateMinHz: 18,
     limiterRateMaxHz: 28,
@@ -139,7 +103,6 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
       { frequency: 2600, q: 1.4, gainDb: 6 },
       { frequency: 5200, q: 0.9, gainDb: 3 },
     ],
-    hasTurbo: false,
     turboGain: 0,
     turboBaseHz: 0,
     turboSpanHz: 0,
@@ -156,20 +119,11 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
 
   // Italian Grand Prix — screaming high-revving V10 soprano
   "rosso-corsa": {
+    ...POWERTRAINS["rosso-corsa"],
     id: "rosso-corsa",
     label: "Rosso Corsa",
     cylinders: 10,
-    idleRpm: 3800,
-    redlineRpm: 17200,
-    finalDrive: 3.68,
-    gearRatios: V10_GEAR_RATIOS,
-    upshiftFraction: 0.96,
-    downshiftFraction: 0.53,
-    brakingDownshiftMultiplier: 1.12,
-    shiftDwellSec: 0.095,
-    cutDurationSec: 0.072,
     cutFloor: 0.04,
-    blipDurationSec: 0.125,
     limiterFloor: 0.08,
     limiterRateMinHz: 20,
     limiterRateMaxHz: 32,
@@ -188,7 +142,6 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
       { frequency: 2350, q: 1.4, gainDb: 6 },
       { frequency: 4700, q: 1.0, gainDb: 3 },
     ],
-    hasTurbo: false,
     turboGain: 0,
     turboBaseHz: 0,
     turboSpanHz: 0,
@@ -205,20 +158,11 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
 
   // Silver Arc — punchy low-mid V6 hybrid with prominent electric ERS whistle
   "silver-arc": {
+    ...POWERTRAINS["silver-arc"],
     id: "silver-arc",
     label: "Silver Arc",
     cylinders: 6,
-    idleRpm: 4000,
-    redlineRpm: 15200,
-    finalDrive: 3.63,
-    gearRatios: V6_GEAR_RATIOS,
-    upshiftFraction: 0.96,
-    downshiftFraction: 0.52,
-    brakingDownshiftMultiplier: 1.11,
-    shiftDwellSec: 0.105,
-    cutDurationSec: 0.056,
     cutFloor: 0.07,
-    blipDurationSec: 0.105,
     limiterFloor: 0.2,
     limiterRateMinHz: 24,
     limiterRateMaxHz: 40,
@@ -236,10 +180,9 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
       { frequency: 560, q: 2.3, gainDb: 8 },
       { frequency: 1750, q: 1.2, gainDb: 4 },
     ],
-    hasTurbo: true,
     turboGain: 0.075,
     turboBaseHz: 1050,
-    turboSpanHz: 5600,
+    turboSpanHz: 1550,
     hasErs: true,
     ersOrder: 12.8,
     ersGain: 0.062,
@@ -253,20 +196,11 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
 
   // Blue Shift — sharp, aggressive V6 hybrid with louder turbo spool & wastegate
   "blue-shift": {
+    ...POWERTRAINS["blue-shift"],
     id: "blue-shift",
     label: "Blue Shift",
     cylinders: 6,
-    idleRpm: 4100,
-    redlineRpm: 15500,
-    finalDrive: 3.66,
-    gearRatios: V6_GEAR_RATIOS,
-    upshiftFraction: 0.96,
-    downshiftFraction: 0.52,
-    brakingDownshiftMultiplier: 1.11,
-    shiftDwellSec: 0.105,
-    cutDurationSec: 0.058,
     cutFloor: 0.05,
-    blipDurationSec: 0.11,
     limiterFloor: 0.16,
     limiterRateMinHz: 23,
     limiterRateMaxHz: 39,
@@ -284,10 +218,9 @@ export const ENGINE_SPECS: Record<CarId, EngineSpec> = {
       { frequency: 680, q: 2.5, gainDb: 9 },
       { frequency: 2100, q: 1.2, gainDb: 5 },
     ],
-    hasTurbo: true,
     turboGain: 0.11,
     turboBaseHz: 900,
-    turboSpanHz: 5900,
+    turboSpanHz: 1800,
     hasErs: true,
     ersOrder: 11.0,
     ersGain: 0.04,

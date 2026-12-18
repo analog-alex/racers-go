@@ -1,5 +1,6 @@
 <!doctype html><head><base href="/"></head><body><pre id="result">Checking wheel animation...</pre><script type="module">
 import {RaceCar} from '/src/scene/Car.ts';
+import {FormulaDynamics} from '/src/core/FormulaDynamics.ts';
 import {CARS} from '/src/core/Cars.ts';
 import {Box3,Vector3} from 'three';
 const results=[];
@@ -26,13 +27,51 @@ for(const definition of Object.values(CARS)){
  assert(a.wheels.every((w,i)=>w.quaternion.angleTo(b.wheels[i].quaternion)<1e-6),'Rotation depends on frame rate');
  for(let i=0;i<4;i++){const wheel=a.wheels[i];const radius=wheel.userData.radius*Math.abs(wheel.getWorldScale(new Vector3()).y);assert(Math.abs(wheel.quaternion.angleTo(initial[i])-.3/radius)<1e-6,definition.name+' wheel '+i+' rotation '+wheel.quaternion.angleTo(initial[i])+' expected '+.3/radius);}
  a.update(-3,0,.1,.2);assert(a.wheels.every((w,i)=>w.quaternion.angleTo(initial[i])<1e-6),'Reverse did not undo forward rotation');
- assert(a.roadSpeed.value===3,'Reverse lost tyre blur');
+ assert(a.angularSpeeds.every((v,i)=>Math.abs(v.value*a.hubs[i].radius-3)<1e-6),'Reverse lost tyre blur');
  a.update(0,1,.1,.3);assert(a.frontWheels.every(w=>Math.abs(w.rotation.y-.38)<1e-6),'Front steering failed');assert(a.wheels.every((w,i)=>w.quaternion.angleTo(initial[i])<1e-6),'Steering altered wheel roll');
- for(const wheel of a.wheels){if(wheel.userData.radius===undefined)continue;let far=0;for(const child of wheel.children){const p=child.geometry.getAttribute('position');for(let i=0;i<p.count;i++)far=Math.max(far,Math.hypot(p.getY(i)+child.position.y,p.getZ(i)+child.position.z));}assert(far<=wheel.userData.radius*1.06,definition.name+' rolling part reaches '+(far/wheel.userData.radius*100).toFixed(1)+'% of the tyre radius; suspension is welded to the spinning wheel');}
+ for(const wheel of a.wheels){if(wheel.userData.radius===undefined)continue;let far=0;const point=new Vector3();for(const child of wheel.children){child.updateMatrix();const p=child.geometry.getAttribute('position');for(let i=0;i<p.count;i++){point.fromBufferAttribute(p,i).applyMatrix4(child.matrix);far=Math.max(far,Math.hypot(point.y,point.z));}}assert(far<=wheel.userData.radius*1.06,definition.name+' rolling part reaches '+(far/wheel.userData.radius*100).toFixed(1)+'% of the tyre radius; suspension is welded to the spinning wheel');}
  assert(b.frontWheels.every(w=>Math.abs(w.rotation.y)<1e-6),'Clone steering leaked');
- assert(a.roadSpeed.value===0 && b.roadSpeed.value===3,'Blur did not stop independently');
+ assert(a.angularSpeeds.every(v=>v.value===0) && b.angularSpeeds.every(v=>v.value>0),'Blur did not stop independently');
+ const physics=new FormulaDynamics();
+ const input={dt:1/60,drive:1,braking:false,steering:0,topSpeed:94,offroad:false,grip:[1,1,.42,1]};
+ physics.configureHubs(a.hubs);
+ for(let i=0;i<60;i++)physics.update(0,input);
+ const draw=()=>a.update(physics.result.speed,0,input.dt,1,physics.result);
+ draw();
+ assert(a.angularSpeeds[2].value>a.angularSpeeds[3].value,'Rear wheels must spin independently');
+ for(const [i,w] of a.wheels.entries()){
+  const caliper=w.parent.getObjectByName('Brake caliper');
+  const disc=w.getObjectByName('Brake disc');
+  const shaft=w.getObjectByName('Half-shaft');
+  assert(disc?.parent===w && caliper?.parent===w.parent,'Wrong disc/caliper attachment');
+  assert(i<2?!shaft:shaft?.parent===w,'Driven axle mounted to wrong wheel');
+  assert(Math.abs(w.rotation.x+physics.wheels[i].angle)<1e-6,'Roll lost simulation angle');
+  const partBox=part=>{part.updateMatrix();return new Box3().setFromBufferAttribute(part.geometry.getAttribute('position')).applyMatrix4(part.matrix)};
+  const side=Math.sign(a.hubs[i].x);
+  const outboard=box=>side>0?box.max.x:-box.min.x;
+  const inboard=box=>side>0?box.min.x:-box.max.x;
+  const caliperBox=partBox(caliper);
+  assert(inboard(caliperBox)>outboard(partBox(disc)),'Disc clips caliper');
+  assert(outboard(caliperBox)<(i<2?.155:.205)-.038,'Caliper behind spokes');
+  if(shaft)assert(inboard(partBox(shaft))<-.6 && outboard(partBox(shaft))>-.205,'Half-shaft must reach hub and gearbox');
+ }
+ input.grip.fill(1);
+ for(let i=0;i<60;i++)physics.update(0,input);
+ input.drive=0;input.braking=true;
+ for(let i=0;i<14;i++)physics.update(0,input);
+ draw();
+ assert(physics.result.speed>2 && a.angularSpeeds.slice(0,2).every(v=>v.value===0),'Fronts must lock while sliding');
+ assert(a.angularSpeeds.slice(2).every(v=>v.value>0),'Rolling rears must retain blur');
+ for(let i=0;i<30 && physics.wheels[2].omega>0;i++)physics.update(0,input);
+ draw();
+ assert(physics.result.speed>2 && a.angularSpeeds.every(v=>v.value===0),'All discs should eventually lock');
+ assert(a.rearLight.emissiveIntensity===5,'Brake light missing');
+ input.braking=false;
+ for(let i=0;i<14;i++)physics.update(0,input);
+ draw();
+ assert(a.angularSpeeds.every(v=>v.value>0),'Released brakes must allow roll again');
  a.dispose();b.dispose();const c=new RaceCar(definition);await c.load();assert(c.wheels.length===4,'Reload after disposal failed');c.dispose();
- results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, deflectors, independent tyre blur, reload PASS');
+ results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, deflectors, independent tyre blur, disc and shaft fit, physical lock and release, reload PASS');
 }
 document.getElementById('result').textContent=results.join('\n');
 }catch(error){document.getElementById('result').textContent='FAIL: '+error.message;console.error(error);}

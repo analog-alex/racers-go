@@ -14,7 +14,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
-import { Input } from "./Input";
+import { connectedPad, type Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
 import { onboardFov } from "../scene/TCam";
 import { Onboard } from "../scene/Onboard";
@@ -26,9 +26,9 @@ import { HUD, type HUDTelemetry } from "../ui/HUD";
 import { AeroState, type AeroInput } from "../audio/aero";
 import { AmbienceState, type AmbienceInput } from "../audio/ambience";
 import { getAudioEngine } from "../audio/AudioEngine";
-import { Drivetrain } from "../audio/Drivetrain";
+import { STEP } from "./WheelDynamics";
 import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
-import { ENGINE_SPECS } from "../audio/params";
+import { POWERTRAINS } from "./Powertrains";
 import { SurfaceState, type SurfaceInput } from "../audio/surfaces";
 import type { CircuitDefinition } from "./Circuit";
 import type { CarDefinition } from "./Cars";
@@ -41,16 +41,14 @@ const required = <T extends Element>(selector: string): T => {
   return node;
 };
 
-const THROTTLE_NEGATIVE = ["ArrowDown", "KeyS"] as const;
-const THROTTLE_POSITIVE = ["ArrowUp", "KeyW"] as const;
-const STEER_NEGATIVE = ["ArrowRight", "KeyD"] as const;
-const STEER_POSITIVE = ["ArrowLeft", "KeyA"] as const;
-
 export class Game {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(62, 1, 0.1, 2400);
-  private readonly input = new Input();
+  private readonly controlsDialog = required<HTMLDialogElement>("#control-settings");
+  private pad: Gamepad | null = null;
+  private cameraHeld = false;
+  private pauseHeld = false;
   private readonly stage: Stage;
   private readonly car: RaceCar;
   private readonly sun = new DirectionalLight(0xfff0db, 3.38);
@@ -61,7 +59,6 @@ export class Game {
   private readonly hud: HUD;
   private readonly carId: CarDefinition["id"];
   private readonly audio = getAudioEngine();
-  private readonly drivetrain: Drivetrain;
   private readonly surfaceState: SurfaceState;
   private readonly aeroState: AeroState;
   private readonly ambienceState: AmbienceState;
@@ -114,16 +111,19 @@ export class Game {
   private readonly previousCarPosition: Vector3;
   private readonly cameraTravel = new Vector3();
   private readonly topSpeed = 94;
-  private readonly formulaDynamics = new FormulaDynamics();
+  private readonly formulaDynamics: FormulaDynamics;
+  private readonly hubPosition = new Vector3();
+  private readonly hubNearest = { index: 0, distance: 0, side: 0 };
   private readonly dynamicsInput = {
-    dt: 0,
+    dt: STEP,
+    started: false,
+    grip: [1, 1, 1, 1],
     drive: 0,
     steering: 0,
-    braking: false,
+    braking: 0,
     offroad: false,
     topSpeed: 0,
   };
-  private readonly feedback = { longitudinalG: 0, lateralG: 0, slipAngle: 0, aeroLoad: 0 };
   private readonly hudTelemetry: HUDTelemetry = {
     speed: 0,
     elapsed: 0,
@@ -159,10 +159,10 @@ export class Game {
   private stuckTime = 0;
   private lastFov = 62;
 
-  constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition) {
+  constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition, private readonly input: Input) {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
-    this.drivetrain = new Drivetrain(ENGINE_SPECS[this.carId] ?? ENGINE_SPECS.formula);
+    this.formulaDynamics = new FormulaDynamics(POWERTRAINS[this.carId]);
     this.surfaceState = new SurfaceState(this.stage.surface);
     const reducedMotion =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -231,6 +231,7 @@ export class Game {
       new GLTFLoader().loadAsync("./models/tcam.glb"),
     ]);
     if (this.disposed) return;
+    this.formulaDynamics.configureHubs(this.car.hubs);
     this.onboard = new Onboard(this.car, this.carId, glove.scene, cockpit.scene);
     // Compile and render behind the loading screen so model uploads and the
     // first shadow pass cannot hitch the first visible race frame.
@@ -283,7 +284,10 @@ export class Game {
   start(): void {
     if (this.disposed || this.running) return;
     this.running = true;
-    this.drivetrain.reset();
+    this.input.clear();
+    this.input.active = true;
+    required<HTMLCanvasElement>("#game").focus();
+    this.formulaDynamics.resetClock();
     this.surfaceState.reset();
     this.aeroState.reset();
     this.ambienceState.reset();
@@ -301,9 +305,27 @@ export class Game {
     if (this.disposed || !this.running) return;
     // Use the same simulation interval for camera travel and shutter speed.
     const dt = Math.min(0.04, this.clock.getDelta());
+    this.pollController();
     if (!this.paused) this.update(dt);
     this.render(this.paused ? 0 : dt);
   };
+
+  private pollController(): void {
+    this.pad = this.input.settings.device === "controller" ? connectedPad() : null;
+    const camera = this.pad?.buttons[3]?.pressed ?? false;
+    const pause = this.pad?.buttons[9]?.pressed ?? false;
+    if (!this.controlsDialog.open) {
+      if (!this.pad && this.input.settings.device === "controller" && !this.paused) {
+        this.pause();
+        required<HTMLButtonElement>("#pause-controls").click();
+      } else if (pause && !this.pauseHeld) {
+        if (this.paused) this.resume();
+        else this.pause();
+      } else if (camera && !this.cameraHeld) this.toggleCamera();
+    }
+    this.cameraHeld = camera;
+    this.pauseHeld = pause;
+  }
 
   private update(dt: number): void {
     if (this.countdown > 0) {
@@ -326,63 +348,13 @@ export class Game {
       else this.audio.launch();
     }
 
-    const throttle = this.input.axis(THROTTLE_NEGATIVE, THROTTLE_POSITIVE);
-    const steerTarget = this.raceStarted
-      ? this.input.axis(STEER_NEGATIVE, STEER_POSITIVE)
-      : 0;
-    const braking = this.input.isDownCode("Space");
-    this.stage.nearestInto(this.car.root.position, this.nearestIndex, this.nearest);
-    const offroad = this.stage.surfaceGrip(this.nearest.index, this.nearest.side) < 0.7;
-    const steerRate = braking ? 10 : 8.5;
-    this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * dt));
-    this.dynamicsInput.dt = dt;
-    this.dynamicsInput.drive = this.raceStarted ? throttle : 0;
-    this.dynamicsInput.steering = this.raceStarted ? this.steering : 0;
-    // Down/S brakes while moving, then becomes the recoverable reverse
-    // gear once the car has stopped. Space always requests full braking.
-    this.dynamicsInput.braking = this.raceStarted && (braking || (throttle < 0 && this.speed > 0.5));
-    this.dynamicsInput.offroad = offroad;
-    this.dynamicsInput.topSpeed = this.topSpeed;
-    const motion = this.formulaDynamics.update(this.heading, this.dynamicsInput);
-    this.heading = motion.heading;
-    this.speed = motion.speed;
-    this.longitudinalG = motion.longitudinalG;
-    this.lateralG = motion.lateralG;
-    this.slipAngle = motion.slipAngle;
-    this.aeroLoad = motion.aeroLoad;
-    this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.car.root.position.addScaledVector(this.formulaDynamics.velocity, dt);
-
-    const prevIndex = this.nearestIndex;
-    this.stage.nearestInto(this.car.root.position, this.nearest.index, this.updatedNearest);
-    // Keep the car physically contained inside the perimeter walls and bridge rails.
-    const wallLimit = this.stage.barrierOffset(this.updatedNearest.index, this.updatedNearest.side) - 1.15;
-    if (Math.abs(this.updatedNearest.side) > wallLimit) {
-      const sideSign = Math.sign(this.updatedNearest.side);
-      const clampedSide = sideSign * wallLimit;
-      const push = clampedSide - this.updatedNearest.side;
-      const normal = this.stage.normal(this.updatedNearest.index);
-      this.car.root.position.x += normal.x * push;
-      this.car.root.position.z += normal.z * push;
-      const outward = this.formulaDynamics.velocity.x * normal.x * sideSign + this.formulaDynamics.velocity.z * normal.z * sideSign;
-      if (outward > 0) {
-        this.formulaDynamics.velocity.x -= normal.x * sideSign * outward;
-        this.formulaDynamics.velocity.z -= normal.z * sideSign * outward;
-      }
-      this.formulaDynamics.velocity.multiplyScalar(0.92);
-      this.speed = this.formulaDynamics.velocity.dot(this.forward);
-      this.updatedNearest.side = clampedSide;
-      this.updatedNearest.distance = wallLimit;
+    for (let ticks = this.formulaDynamics.beginFrame(dt); ticks > 0; ticks--) {
+      const controls = this.input.sample(STEP, this.speed, this.pad);
+      this.physicsTick(controls.drive, this.raceStarted ? controls.steering : 0, controls.brake);
     }
-
+    const motion = this.formulaDynamics.result;
+    const offroad = this.dynamicsInput.offroad;
     const sampleCount = this.stage.samples.length - 1;
-    let indexDelta = this.updatedNearest.index - prevIndex;
-    if (indexDelta > sampleCount / 2) indexDelta -= sampleCount;
-    else if (indexDelta < -sampleCount / 2) indexDelta += sampleCount;
-    this.nearestIndex = this.updatedNearest.index;
-    this.lapTravelIndex = Math.max(0, this.lapTravelIndex + indexDelta);
-    this.progressIndex = Math.min(sampleCount, Math.max(this.progressIndex, Math.round(this.lapTravelIndex)));
-
     const surface = this.stage.roadSurfaceAt(this.car.root.position, this.nearestIndex);
     this.currentSlope = surface.slope;
     this.car.root.position.y = surface.height + 0.345;
@@ -393,11 +365,7 @@ export class Game {
       surface.slope,
       this.heading - Math.atan2(-surface.tangent.x, -surface.tangent.z),
     );
-    this.feedback.longitudinalG = this.longitudinalG;
-    this.feedback.lateralG = this.lateralG;
-    this.feedback.slipAngle = this.slipAngle;
-    this.feedback.aeroLoad = this.aeroLoad;
-    this.car.update(this.speed, this.steering, dt, this.elapsed, this.feedback);
+    this.car.update(this.speed, this.steering, dt, this.elapsed, motion);
     this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
 
     if (this.raceStarted) this.elapsed += dt;
@@ -408,13 +376,7 @@ export class Game {
     const lookTangent = this.stage.tangent(lookAhead);
     const currentTangent = this.stage.tangent(this.updatedNearest.index);
     const turn = lookTangent.z * currentTangent.x - lookTangent.x * currentTangent.z;
-    const drivetrainFrame = this.drivetrain.update(
-      this.speed,
-      Math.max(0, throttle),
-      this.dynamicsInput.braking,
-      this.raceStarted,
-      dt,
-    );
+    const drivetrainFrame = motion.drivetrain;
     const origin = this.stage.samples[this.updatedNearest.index];
     const along =
       (this.car.root.position.x - origin.x) * currentTangent.x +
@@ -423,7 +385,10 @@ export class Game {
     sIn.speed = this.speed;
     sIn.topSpeed = this.topSpeed;
     sIn.steering = this.steering;
-    sIn.braking = this.dynamicsInput.braking;
+    sIn.braking = motion.braking;
+    sIn.spin = motion.spin;
+    sIn.lockup = motion.lockup;
+    sIn.wheelHz = Math.abs(drivetrainFrame.carrierOmega) / (2 * Math.PI);
     sIn.aeroLoad = this.aeroLoad;
     sIn.lateralG = this.lateralG;
     sIn.longitudinalG = this.longitudinalG;
@@ -442,7 +407,7 @@ export class Game {
     aIn.longitudinalG = this.longitudinalG;
     aIn.slipAngle = this.slipAngle;
     aIn.drive = this.dynamicsInput.drive;
-    aIn.braking = this.dynamicsInput.braking;
+    aIn.braking = motion.braking;
     aIn.offroad = offroad;
     aIn.raceStarted = this.raceStarted;
     aIn.elapsed = this.elapsed;
@@ -465,7 +430,7 @@ export class Game {
       aeroFrame,
       ambienceFrame,
       Math.abs(this.speed),
-      this.dynamicsInput.braking,
+      motion.braking,
       dt,
     );
 
@@ -479,12 +444,74 @@ export class Game {
     this.hudTelemetry.revRatio = drivetrainFrame.rpmNorm;
     this.hud.update(this.hudTelemetry);
 
-    this.updateCamera(dt, braking || throttle < 0);
+    this.updateCamera(dt, motion.braking || this.dynamicsInput.drive < 0);
     if (this.checkpoint === this.stage.checkpointIndices.length && this.raceStarted) {
       this.finish();
       return;
     }
     this.checkFailure(dt, this.updatedNearest.distance, progress);
+  }
+
+  private physicsTick(throttle: number, steerTarget: number, braking: number): void {
+    this.stage.nearestInto(this.car.root.position, this.nearestIndex, this.nearest);
+    const offroad = this.stage.surfaceGrip(this.nearest.index, this.nearest.side) < 0.7;
+    // Rotate local hub offsets into the road plane. The center hint keeps
+    // both decks of the Suzuka crossover on the correct section of track.
+    this.right.set(-this.forward.z, 0, this.forward.x);
+    for (let i = 0; i < this.formulaDynamics.wheels.length; i++) {
+      const { hub } = this.formulaDynamics.wheels[i];
+      this.hubPosition.copy(this.car.root.position)
+        .addScaledVector(this.right, hub.x).addScaledVector(this.forward, -hub.z);
+      this.stage.nearestInto(this.hubPosition, this.nearest.index, this.hubNearest);
+      this.dynamicsInput.grip[i] = this.stage.surfaceGrip(this.hubNearest.index, this.hubNearest.side);
+    }
+    const steerRate = this.pad ? 24 : braking ? 10 : 8.5;
+    this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * STEP));
+    this.dynamicsInput.started = this.raceStarted;
+    this.dynamicsInput.drive = this.raceStarted ? throttle : Math.max(0, throttle);
+    this.dynamicsInput.steering = this.raceStarted ? this.steering : 0;
+    this.dynamicsInput.braking = braking;
+    this.dynamicsInput.offroad = offroad;
+    this.dynamicsInput.topSpeed = this.topSpeed;
+    const motion = this.formulaDynamics.step(this.heading, this.dynamicsInput);
+    this.heading = motion.heading;
+    this.speed = motion.speed;
+    this.longitudinalG = motion.longitudinalG;
+    this.lateralG = motion.lateralG;
+    this.slipAngle = motion.slipAngle;
+    this.aeroLoad = motion.aeroLoad;
+    this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
+    this.car.root.position.addScaledVector(this.formulaDynamics.velocity, STEP);
+
+    const prevIndex = this.nearestIndex;
+    this.stage.nearestInto(this.car.root.position, this.nearest.index, this.updatedNearest);
+    // Keep the car physically contained inside the perimeter walls and bridge rails.
+    const wallLimit = this.stage.barrierOffset(this.updatedNearest.index, this.updatedNearest.side) - 1.15;
+    if (Math.abs(this.updatedNearest.side) > wallLimit) {
+      const sideSign = Math.sign(this.updatedNearest.side);
+      const clampedSide = sideSign * wallLimit;
+      const push = clampedSide - this.updatedNearest.side;
+      const normal = this.stage.normal(this.updatedNearest.index);
+      this.car.root.position.x += normal.x * push;
+      this.car.root.position.z += normal.z * push;
+      const outward = this.formulaDynamics.velocity.x * normal.x * sideSign + this.formulaDynamics.velocity.z * normal.z * sideSign;
+      if (outward > 0) {
+        this.formulaDynamics.velocity.x -= normal.x * sideSign * outward;
+        this.formulaDynamics.velocity.z -= normal.z * sideSign * outward;
+      }
+      this.formulaDynamics.velocity.multiplyScalar(Math.pow(0.92, STEP * 60));
+      motion.speed = this.speed = this.formulaDynamics.velocity.dot(this.forward);
+      this.updatedNearest.side = clampedSide;
+      this.updatedNearest.distance = wallLimit;
+    }
+
+    const sampleCount = this.stage.samples.length - 1;
+    let indexDelta = this.updatedNearest.index - prevIndex;
+    if (indexDelta > sampleCount / 2) indexDelta -= sampleCount;
+    else if (indexDelta < -sampleCount / 2) indexDelta += sampleCount;
+    this.nearestIndex = this.updatedNearest.index;
+    this.lapTravelIndex = Math.max(0, this.lapTravelIndex + indexDelta);
+    this.progressIndex = Math.min(sampleCount, Math.max(this.progressIndex, Math.round(this.lapTravelIndex)));
   }
 
   private updateCheckpoints(): void {
@@ -540,6 +567,7 @@ export class Game {
   private fail(reason: string, progress: number): void {
     this.raceStarted = false;
     this.running = false;
+    this.input.active = false;
     this.input.clear();
     this.renderer.setAnimationLoop(null);
     this.audio.hush();
@@ -558,8 +586,8 @@ export class Game {
         this.camera,
         this.speed,
         this.steering,
-        this.drivetrain.frame.gearLabel,
-        this.drivetrain.frame.rpmNorm,
+        this.formulaDynamics.result.drivetrain.gearLabel,
+        this.formulaDynamics.result.drivetrain.rpmNorm,
       );
       return;
     }
@@ -594,6 +622,7 @@ export class Game {
   private finish(): void {
     this.raceStarted = false;
     this.running = false;
+    this.input.active = false;
     this.renderer.setAnimationLoop(null);
     const result = this.hud.finish(this.elapsed);
     this.audio.hush();
@@ -616,7 +645,7 @@ export class Game {
   }
 
   private readonly onGlobalKey = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
+    if (event.repeat || this.controlsDialog.open) return;
     const target = event.target as HTMLElement | null;
     if (event.code !== "Escape" && target?.closest(FORM_CONTROL_SELECTOR)) return;
     if (event.code === "KeyC" && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -630,18 +659,31 @@ export class Game {
       return;
     }
     if (event.code === "Escape" && this.running) {
-      this.paused = !this.paused;
-      this.input.clear();
-      this.clock.getDelta();
-      this.audio.setPaused(this.paused);
-      required<HTMLElement>("#pause-screen").classList.toggle("visible", this.paused);
-      if (this.paused) required<HTMLButtonElement>("#resume-button").focus();
+      if (this.paused) this.resume();
+      else this.pause();
     }
   };
 
+  private pause(): void {
+    this.paused = true;
+    this.formulaDynamics.resetClock();
+    this.input.active = false;
+    this.input.clear();
+    this.clock.getDelta();
+    this.audio.setPaused(true);
+    required<HTMLElement>("#pause-screen").classList.add("visible");
+    required<HTMLButtonElement>("#resume-button").focus();
+  }
+
   resume(): void {
-    if (!this.paused || this.disposed) return;
+    if (!this.paused || this.disposed || this.controlsDialog.open) return;
+    if (this.input.settings.device === "controller" && !connectedPad()) {
+      required<HTMLButtonElement>("#pause-controls").click();
+      return;
+    }
     this.paused = false;
+    this.input.clear();
+    this.input.active = true;
     this.clock.getDelta();
     this.audio.setPaused(false);
     required<HTMLElement>("#pause-screen").classList.remove("visible");
@@ -661,13 +703,14 @@ export class Game {
     if (this.disposed) return;
     this.disposed = true;
     this.running = false;
+    this.input.active = false;
     this.paused = false;
     this.renderer.setAnimationLoop(null);
     this.audio.detachRace();
     this.hud.hide();
     globalThis.removeEventListener("resize", this.resize);
     globalThis.removeEventListener("keydown", this.onGlobalKey);
-    this.input.dispose();
+    this.input.clear();
     this.cameraButton.removeEventListener("click", this.toggleCamera);
     document.body.classList.remove("onboard");
     this.onboard?.dispose();

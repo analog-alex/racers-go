@@ -2,12 +2,16 @@ import "./style.css";
 import { getAudioEngine } from "./audio/AudioEngine";
 import { AudioUI } from "./audio/AudioUI";
 import { Game } from "./core/Game";
+import { Input, connectedPad } from "./core/Input";
+import { ControlMenu } from "./ui/ControlMenu";
 import { getCircuit, type CircuitDefinition } from "./core/Circuit";
 import { getCar, type CarDefinition } from "./core/Cars";
 import { CarPreview } from "./scene/CarPreview";
 
 const audio = getAudioEngine();
 const audioUI = new AudioUI();
+const input = new Input();
+const controls = new ControlMenu(input);
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const mainMenu = document.querySelector<HTMLElement>("#main-menu");
@@ -162,7 +166,7 @@ const openStage = (circuit: CircuitDefinition): void => {
   loading.classList.add("visible");
   stopPreviews();
   disposeGame();
-  const nextGame = new Game(canvas, circuit, car);
+  const nextGame = new Game(canvas, circuit, car, input);
   game = nextGame;
   startButton.disabled = true;
   void nextGame.load().then(() => {
@@ -206,6 +210,8 @@ globalThis.addEventListener("pagehide", () => {
   disposeGame();
   disposePreviews();
   audioUI.dispose();
+  controls.dispose();
+  input.dispose();
   audio.shutdown();
 }, { once: true });
 
@@ -222,6 +228,7 @@ mainStartButton.addEventListener("click", () => {
   openCircuitSelection();
 });
 globalThis.addEventListener("keydown", (event) => {
+  if (controls.dialog.open || (event.target as HTMLElement)?.closest("button")) return;
   if (event.key === "Enter" && mainMenu.classList.contains("visible")) {
     event.preventDefault();
     audio.unlock();
@@ -231,6 +238,10 @@ globalThis.addEventListener("keydown", (event) => {
 });
 startButton.addEventListener("click", () => {
   if (!game) return;
+  if (input.settings.device === "controller" && !connectedPad()) {
+    controls.open();
+    return;
+  }
   audio.unlock();
   audio.uiLaunch();
   startScreen.classList.add("leaving");

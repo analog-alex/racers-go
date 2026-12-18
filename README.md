@@ -21,16 +21,29 @@ Each stage has split gates, progress tracking, a minimap, a countdown, failure r
 
 ## Controls
 
-| Action | Both circuits |
-| --- | --- |
-| Accelerate | `W` / `↑` |
-| Steer | `A` / `←`, `D` / `→` |
-| Brake | `Space` |
-| Switch chase / T-cam | `C` |
-| Reset stage | `R` |
-| Pause / resume | `Esc` |
+Open **Settings** from the main menu or briefing, or **Control settings** while paused. Choose Keyboard or Controller and test the pedals and steering under **Live input**. Changes apply immediately and are saved in this browser.
+
+| Action | Keyboard | Standard controller |
+| --- | --- | --- |
+| Accelerate | `W` / `↑` | RT / R2 |
+| Steer | `A` / `←`, `D` / `→` | Left stick |
+| Brake in either direction | `Space` | LT / L2 |
+| Brake to a stop, then reverse | `S` / `↓` | Hold B / ○ and squeeze RT / R2 |
+| Switch chase / T-cam | `C` | Y / △ |
+| Pause / resume | `Esc` | Menu / Options |
+| Navigate menus | Tab, Enter | D-pad, A / × |
+
+Keyboard throttle and brake pressure build as you hold a key. The defaults are 300 ms to full throttle and 600 ms to full braking. Release to lift off. A brief brake tap gives lighter pressure, while holding the key can lock the wheels.
+
+Controller triggers apply independent pressure. The default 10% steering dead zone can be adjusted to prevent drift. If the controller is missing, press a button to let the browser detect it. The game expects a standard Gamepad API mapping. Disconnecting during a lap pauses the game so you can reconnect or switch to keyboard. The `R` restart and `M` mute shortcuts remain available in either mode.
 
 Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
+
+## Driving physics
+
+The engine drives the rear wheels through an automatic clutch, eight-speed gearbox and open differential. Each tire can grip, slip or lock independently. Hard braking can lock the fronts and reduce steering authority. Release the brake to let them roll again. The yellow sidewall marks follow each wheel, so they stop blurring when that wheel locks.
+
+See [SIMULATION.md](SIMULATION.md) for the 240 Hz physics loop, pedal response, brake bias, tuning and verification.
 
 ## Local development
 
@@ -60,7 +73,7 @@ public/images/  # in-game captures used on the menu and track cards
 tools/          # Blender source for the vehicle models
 ```
 
-All cars use the same FormulaDynamics settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
+All cars share the chassis model and use individual powertrain settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
 
 ## Vehicle and circuit art
 
