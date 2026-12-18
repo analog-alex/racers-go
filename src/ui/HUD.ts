@@ -20,6 +20,8 @@ export interface HUDTelemetry {
   offroad: boolean;
   checkpoint: number;
   turn: number;
+  gearLabel?: string;
+  revRatio?: number;
 }
 
 export class HUD {
@@ -64,7 +66,10 @@ export class HUD {
   private lastCountdown = "";
   private lastMinimapTick = -1;
 
-  constructor(private readonly stage: Stage) {
+  constructor(
+    private readonly stage: Stage,
+    private readonly onSector?: (sector: string) => void,
+  ) {
     this.root.dataset.circuit = stage.id;
     this.root.setAttribute("aria-label", "Formula telemetry");
     required<HTMLElement>("#stage-code").textContent = stage.definition.code;
@@ -73,8 +78,12 @@ export class HUD {
     this.progressLabel.textContent = "Lap";
     this.surfaceLabel.textContent = "Tyres";
     required<HTMLElement>("#surface").textContent = "SOFT";
+    this.surface.classList.remove("danger");
+    this.drsStatus.classList.remove("armed");
+    this.drsStatus.textContent = "OFF";
+    this.setCountdown("");
     const stored = Number(localStorage.getItem(`${stage.id}-best`));
-    if (stored > 0) this.best.textContent = formatTime(stored);
+    this.best.textContent = stored > 0 ? formatTime(stored) : "--:--.---";
     this.stage.drawMinimap(this.minimap, 0);
   }
 
@@ -98,7 +107,7 @@ export class HUD {
       this.lastSpeed = speedText;
       this.speed.textContent = speedText;
     }
-    const gearText = displayGear(data.speed);
+    const gearText = data.gearLabel ?? displayGear(data.speed);
     if (gearText !== this.lastGear) {
       this.lastGear = gearText;
       this.gear.textContent = gearText;
@@ -126,12 +135,12 @@ export class HUD {
       this.lastCheckpoint = checkpointText;
       this.checkpoint.textContent = checkpointText;
     }
-    const revWidth = `${Math.min(100, 10 + (absolute / 92) * 90)}%`;
+    const revRatio = data.revRatio !== undefined ? Math.max(0, Math.min(1, data.revRatio)) : Math.min(1, absolute / 92);
+    const revWidth = `${Math.min(100, 10 + revRatio * 90)}%`;
     if (revWidth !== this.lastRevWidth) {
       this.lastRevWidth = revWidth;
       this.revFill.style.width = revWidth;
     }
-    const revRatio = Math.min(1, absolute / 92);
     let revMask = 0;
     for (let index = 0; index < this.revLights.length; index += 1) {
       const lightRatio = (index + 1) / this.revLights.length;
@@ -148,10 +157,12 @@ export class HUD {
         light.classList.toggle("limit", active && lightRatio > 0.92);
       }
     }
-    const severity = Math.max(1, 6 - Math.floor(Math.abs(data.turn) * 42));
-    const arrow = data.turn > 0.015 ? "↱" : data.turn < -0.015 ? "↰" : "▲";
-    const cornerValue = Math.abs(data.turn) < 0.008 ? "FLAT" : String(severity);
-    const cornerSpeed = String(Math.max(30, Math.round(120 - Math.abs(data.turn) * 2600)));
+    const absTurn = Math.abs(data.turn);
+    const flat = absTurn < 0.08;
+    const severity = Math.max(1, Math.min(6, 7 - Math.ceil(absTurn * 6.5)));
+    const arrow = flat ? "▲" : data.turn > 0 ? "↱" : "↰";
+    const cornerValue = flat ? "FLAT" : String(severity);
+    const cornerSpeed = String(flat ? 310 : Math.max(70, Math.round(305 - absTurn * 240)));
     if (arrow !== this.lastCornerArrow) {
       this.lastCornerArrow = arrow;
       if (this.cornerArrow) this.cornerArrow.textContent = arrow;
@@ -181,6 +192,7 @@ export class HUD {
     }
     const sectorText = data.progress < 0.333 ? "S1" : data.progress < 0.666 ? "S2" : "S3";
     if (sectorText !== this.lastSector) {
+      if (this.lastSector !== "") this.onSector?.(sectorText);
       this.lastSector = sectorText;
       this.sector.textContent = sectorText;
     }

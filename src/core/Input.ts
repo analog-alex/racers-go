@@ -1,4 +1,5 @@
 const PREVENT_DEFAULT_CODES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+const FORM_CONTROL_SELECTOR = "input, textarea, select, [contenteditable], [role='slider']";
 
 export class Input {
   private readonly held = new Set<string>();
@@ -12,6 +13,8 @@ export class Input {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.disposed) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(FORM_CONTROL_SELECTOR)) return;
     if (PREVENT_DEFAULT_CODES.has(event.code)) {
       event.preventDefault();
     }

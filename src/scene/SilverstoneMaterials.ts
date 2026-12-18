@@ -117,9 +117,13 @@ export const createSilverstoneMaterials = (japan: boolean): SilverstoneMaterials
   const runoffMap = makeTexture(
     256,
     256,
-    (context) => {
-      context.fillStyle = japan ? "#198458" : "#126b99";
+    (context, random) => {
+      context.fillStyle = japan ? "#5d6562" : "#126b99";
       context.fillRect(0, 0, 256, 256);
+      if (japan) {
+        speckles(context, random, 1200, "#757d79", 0.9);
+        speckles(context, random, 900, "#414845", 0.9);
+      }
     },
     1,
     1,
@@ -167,10 +171,15 @@ export const createSilverstoneMaterials = (japan: boolean): SilverstoneMaterials
     1,
   );
 
+  const runoff = surfaceMaterial(runoffMap, 0.86);
+  runoff.polygonOffset = true;
+  runoff.polygonOffsetFactor = -1;
+  runoff.polygonOffsetUnits = -2;
+
   return {
     asphalt: surfaceMaterial(asphaltMap, 0.94),
     shoulder: surfaceMaterial(shoulderMap, 0.88),
-    runoff: surfaceMaterial(runoffMap, 0.86),
+    runoff,
     grass: surfaceMaterial(grassMap, 1),
     decal: new MeshStandardMaterial({
       map: decalMap,

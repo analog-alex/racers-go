@@ -166,7 +166,7 @@ button { color: inherit; }
 .race-controls-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; color: var(--race-muted); font-size: 8px; }
 .race-controls-heading span:first-child { color: var(--race-paper); }
 .race-controls-heading i { flex: 1; height: 1px; background: linear-gradient(90deg, var(--race-red), transparent); }
-.race-controls-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.race-controls-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .race-control-card { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 18px 13px; column-gap: 8px; align-items: center; padding: 8px 9px 7px; border-top: 1px solid rgba(93, 226, 238, .36); background: rgba(16, 26, 37, .8); }
 .race-control-card kbd { grid-row: 1 / 3; min-width: 46px; padding: 6px 3px; border: 0; border-radius: 0; color: var(--race-ink); background: var(--race-paper); font: 500 8px/1 "DM Mono", monospace; letter-spacing: .01em; text-align: center; box-shadow: 2px 2px 0 var(--race-red); }
 .race-control-card span { color: var(--race-paper); font-size: 12px; font-weight: 800; text-transform: uppercase; }
@@ -345,7 +345,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .f1-metrics i b { display: block; width: 70%; height: 100%; background: linear-gradient(90deg, var(--f1-blue), var(--f1-cyan)); }
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card { top: auto; bottom: 24px; left: 24px; right: auto; width: 184px; border-radius: 0 0 0 14px; border-top: 3px solid var(--f1-red); }
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card::before { content: "CIRCUIT MAP / 01 LAP"; display: block; padding: 2px 6px 8px; color: rgba(238,245,245,.74); font: 500 9px/1 "DM Mono", monospace; letter-spacing: .15em; }
-#hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #minimap { width: 164px; height: 144px; }
+#hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #minimap { width: 152px; height: 152px; }
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-label { padding-top: 5px; }
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-label span { color: var(--f1-cyan); font-size: 13px; letter-spacing: .08em; }
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card { left: auto; right: 24px; bottom: 24px; width: 206px; padding: 20px 16px 14px; transform: none; border-bottom: 3px solid var(--f1-cyan); border-radius: 12px 12px 0 0; }
@@ -372,7 +372,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #countdown { color: var(--f1-cyan); text-shadow: 8px 8px 0 rgba(12,31,61,.6); }
 
 #pause-screen, #game-over-screen { background: rgba(5,24,22,.52); backdrop-filter: blur(7px); }
-.modal-card { position: absolute; top: 50%; left: 50%; width: min(440px, calc(100vw - 40px)); padding: 42px; transform: translate(-50%, -50%); text-align: center; }
+.modal-card { position: absolute; top: 50%; left: 50%; width: min(440px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 42px; transform: translate(-50%, -50%); text-align: center; }
 .modal-card h2 { margin: 0 0 28px; font-size: 76px; line-height: .9; text-transform: uppercase; font-style: italic; }
 .modal-card > p:last-child { margin: 25px 0 0; color: rgba(248,244,223,.55); font: 400 10px/1.5 "DM Mono", monospace; text-transform: uppercase; }
 
@@ -485,7 +485,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .timing-card dl div { padding-inline: 10px; }
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .f1-metrics { gap: 6px; padding-inline: 10px; }
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card { width: 145px; }
-  #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #minimap { width: 125px; height: 120px; }
+  #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #minimap { width: 120px; height: 120px; }
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card { width: 220px; }
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card strong { font-size: 54px; }
   #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .rev-bar { right: 36px; bottom: 176px; width: 190px; }
@@ -539,4 +539,194 @@ body.onboard #hud .timing-card { scale: .84; transform-origin: top left; }
   body.onboard #hud[data-circuit] .route-card { scale: .58; right: 12px; top: 14px; }
   body.onboard #hud[data-circuit] .corner-call { right: 104px; top: 14px; scale:.66; }
   body.onboard #hud .timing-card { scale: .68; }
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card {
+  top: 24px;
+  right: 24px;
+  bottom: auto;
+  left: auto;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .corner-call {
+  top: 24px;
+  right: 220px;
+  left: auto;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card {
+  left: 50%;
+  right: auto;
+  bottom: 18px;
+  translate: -50% 0;
+  width: 316px;
+  padding: 24px 18px 12px;
+  display: grid;
+  grid-template-columns: 142px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 14px;
+  align-items: end;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card > span {
+  grid-column: 1;
+  grid-row: 1;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card > div:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+  gap: 6px;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card strong {
+  font-size: 56px;
+  line-height: .92;
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .drive-stats {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: stretch;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+  margin-top: 0;
+  padding: 4px 0 2px 14px;
+  border-top: 0;
+  border-left: 1px solid rgba(97, 229, 232, .2);
+}
+body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .rev-bar {
+  left: 50%;
+  right: auto;
+  bottom: 100px;
+  translate: -50% 0;
+  width: 282px;
+}
+@media (max-width: 700px), (max-height: 570px) {
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card {
+    transform-origin: top right;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .corner-call {
+    right: 170px;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card,
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .rev-bar {
+    transform-origin: bottom center;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .rev-bar {
+    bottom: 78px;
+  }
+}
+@media (max-width: 700px) {
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .route-card {
+    top: 14px;
+    right: 14px;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .corner-call {
+    top: 14px;
+    right: 130px;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .speed-card {
+    bottom: 14px;
+    width: 316px;
+  }
+  body:not(.onboard) #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) .rev-bar {
+    bottom: 74px;
+    width: 282px;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.audio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid rgba(93, 226, 238, .35);
+  background: rgba(16, 26, 37, .75);
+  color: var(--race-muted);
+  font: 500 9px/1 "DM Mono", monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.audio-chip b { color: var(--race-cyan); font-weight: 500; }
+.audio-chip .audio-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--race-cyan); }
+.audio-chip.is-muted b { color: var(--race-muted); }
+.audio-chip.is-muted .audio-dot { background: rgba(145, 162, 173, .45); }
+.audio-chip:hover, .audio-chip:focus-visible { border-color: var(--race-cyan); color: var(--race-paper); outline: none; }
+
+.audio-link span { color: #61e5e8; }
+.audio-link.is-muted span { color: rgba(248, 244, 223, .55); }
+
+.hud-audio-toggle {
+  margin-left: auto;
+  pointer-events: auto;
+  padding: 3px 7px;
+  border: 1px solid rgba(97, 229, 232, .35);
+  background: rgba(7, 19, 33, .65);
+  color: #61e5e8;
+  font: 500 9px/1 "DM Mono", monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  opacity: .65;
+  cursor: pointer;
+}
+.hud-audio-toggle:hover { opacity: 1; border-color: #61e5e8; }
+.hud-audio-toggle.is-muted { color: rgba(248, 244, 223, .5); border-color: rgba(248, 244, 223, .25); }
+
+.audio-panel {
+  margin: 22px 0 0;
+  border-top: 1px solid rgba(97, 229, 232, .24);
+  padding-top: 14px;
+  text-align: left;
+}
+.audio-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  cursor: pointer;
+  color: rgba(248, 244, 223, .8);
+  font: 500 10px/1.4 "DM Mono", monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.audio-panel > summary::-webkit-details-marker { display: none; }
+.audio-panel > summary b { color: #61e5e8; font-weight: 500; }
+.audio-panel > summary:hover, .audio-panel > summary:focus-visible { color: #fff; outline: none; }
+.audio-sliders {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.audio-slider {
+  display: grid;
+  grid-template-columns: 62px 1fr 38px;
+  align-items: center;
+  gap: 10px;
+  font: 500 10px/1 "DM Mono", monospace;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: rgba(248, 244, 223, .72);
+}
+.audio-slider input[type="range"] {
+  width: 100%;
+  accent-color: #61e5e8;
+  cursor: pointer;
+}
+.audio-slider output {
+  text-align: right;
+  color: #61e5e8;
+}
+.audio-hint {
+  margin: 12px 0 0;
+  color: rgba(248, 244, 223, .45);
+  font: 400 9px/1.4 "DM Mono", monospace;
+  letter-spacing: .06em;
 }

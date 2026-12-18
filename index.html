@@ -8,8 +8,9 @@
     <title>Racers Go</title>
   </head>
   <body>
-    <canvas id="game" aria-label="Formula racing game"></canvas>
+    <canvas id="game" tabindex="-1" aria-label="Formula racing game"></canvas>
     <div id="vignette"></div>
+    <div id="audio-status" class="visually-hidden" role="status" aria-live="polite"></div>
 
     <section id="main-menu" class="race-menu screen visible" aria-hidden="false" aria-label="Racers Go main menu">
       <div class="race-menu-grid" aria-hidden="true"></div>
@@ -17,6 +18,9 @@
         <header class="race-menu-topline">
           <span class="race-tag"><i>01</i> Race control</span>
           <span class="race-live"><i></i> Grid ready / Dry track</span>
+          <button class="audio-chip" type="button" data-audio-toggle aria-pressed="false" aria-keyshortcuts="M" aria-label="Mute sound (M)">
+            <span class="audio-dot" aria-hidden="true"></span>Sound <b data-audio-label>On</b>
+          </button>
         </header>
         <div class="race-menu-body">
           <div class="race-menu-copy">
@@ -38,6 +42,7 @@
             <div class="race-control-card"><kbd>SPACE</kbd><span>Brake</span><small>Full braking</small></div>
             <div class="race-control-card"><kbd>R</kbd><span>Reset lap</span><small>Same car</small></div>
             <div class="race-control-card"><kbd>ESC</kbd><span>Pause</span><small>Resume</small></div>
+            <div class="race-control-card"><kbd>M</kbd><span>Sound</span><small>Mute / unmute</small></div>
           </div>
         </section>
         <footer class="race-menu-footer"><span>RACERS GO / 2026</span><span>Two circuits / Five machines / One clean lap</span></footer>
@@ -130,6 +135,9 @@
         <div class="briefing-links">
           <button id="circuit-menu-button" class="menu-link" type="button">← Change circuit</button>
           <button id="briefing-car-button" class="menu-link" type="button">Change car</button>
+          <button class="menu-link audio-link" type="button" data-audio-toggle aria-pressed="false" aria-keyshortcuts="M" aria-label="Mute sound (M)">
+            Sound: <span data-audio-label>On</span>
+          </button>
         </div>
         <p id="selected-car-label" class="selected-car-label">Retro Force / MODERN SINGLE-SEATER</p>
         <p id="start-kicker" class="kicker">Racers / GP 02 — Grand Prix Circuit</p>
@@ -156,7 +164,13 @@
 
     <section id="hud" class="hidden" aria-label="Race telemetry">
       <div class="timing-card glass-card">
-        <div class="stage-line"><b id="stage-code">GP 02</b><span id="stage-name">NORTHAMPTONSHIRE</span></div>
+        <div class="stage-line">
+          <b id="stage-code">GP 02</b>
+          <span id="stage-name">NORTHAMPTONSHIRE</span>
+          <button class="hud-audio-toggle" type="button" tabindex="-1" data-audio-toggle aria-pressed="false" aria-keyshortcuts="M" aria-label="Mute sound (M)">
+            <span data-audio-label>On</span>
+          </button>
+        </div>
         <dl>
           <div><dt>Time</dt><dd id="time">00:00.000</dd></div>
           <div><dt>Best</dt><dd id="best">--:--.---</dd></div>
@@ -204,7 +218,33 @@
         <p class="kicker">Stage suspended</p>
         <h2>Paused</h2>
         <button id="resume-button" class="primary-button" type="button">Keep driving</button>
-        <p><kbd>Esc</kbd> Resume · <kbd>C</kbd> Camera · <kbd>R</kbd> Restart</p>
+        <details class="audio-panel" id="audio-panel">
+          <summary><span>Sound mixer</span><b data-audio-summary>On · 60%</b></summary>
+          <div class="audio-sliders">
+            <label class="audio-slider">
+              <span>Master</span>
+              <input type="range" min="0" max="100" step="1" value="60" data-audio-bus="master" aria-valuetext="60 percent" />
+              <output>60%</output>
+            </label>
+            <label class="audio-slider">
+              <span>Engine</span>
+              <input type="range" min="0" max="100" step="1" value="72" data-audio-bus="engine" aria-valuetext="72 percent" />
+              <output>72%</output>
+            </label>
+            <label class="audio-slider">
+              <span>Effects</span>
+              <input type="range" min="0" max="100" step="1" value="75" data-audio-bus="sfx" aria-valuetext="75 percent" />
+              <output>75%</output>
+            </label>
+            <label class="audio-slider">
+              <span>UI</span>
+              <input type="range" min="0" max="100" step="1" value="35" data-audio-bus="ui" aria-valuetext="35 percent" />
+              <output>35%</output>
+            </label>
+          </div>
+          <p class="audio-hint">iPhone: no sound? Check the hardware silent switch.</p>
+        </details>
+        <p><kbd>Esc</kbd> Resume · <kbd>C</kbd> Camera · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</p>
       </section>
     </main>
 

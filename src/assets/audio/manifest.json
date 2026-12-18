@@ -1,0 +1,86 @@
+{
+  "maxTotalBytes": 256000,
+  "allowedLicenses": ["CC0-1.0", "PD"],
+  "assets": [
+    {
+      "file": "crowd-bed.opus",
+      "role": "Start/finish grandstand crowd ambience loop (Ogg Opus 64 kbps stereo 48 kHz)",
+      "license": "PD",
+      "sources": [
+        {
+          "title": "Festival Concert People Crowd (PDSounds #300)",
+          "author": "stephan",
+          "url": "https://commons.wikimedia.org/wiki/File:Festival_concert_people_crowd.ogg",
+          "license": "PD",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "704b68f75b3f6885abfb35173c8b61aa34fc42c6b694b371e848ce47d045c13c"
+        }
+      ],
+      "processing": "Trimmed 41.5-50.0s, 1.0s hsin seamless loop crossfade, HPF 120 Hz, LPF 6800 Hz, EBU R128 loudnorm I=-18 TP=-1.5, libopus 64k 48 kHz stereo"
+    },
+    {
+      "file": "crowd-bed.m4a",
+      "role": "Start/finish grandstand crowd ambience loop (AAC fallback for older Safari)",
+      "license": "PD",
+      "sources": [
+        {
+          "title": "Festival Concert People Crowd (PDSounds #300)",
+          "author": "stephan",
+          "url": "https://commons.wikimedia.org/wiki/File:Festival_concert_people_crowd.ogg",
+          "license": "PD",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "704b68f75b3f6885abfb35173c8b61aa34fc42c6b694b371e848ce47d045c13c"
+        }
+      ],
+      "processing": "Same master WAV as crowd-bed.opus, encoded AAC-LC 64k 48 kHz stereo (+faststart)"
+    },
+    {
+      "file": "crowd-cheer.opus",
+      "role": "Start lights-out and checkered-flag grandstand cheer roar (Ogg Opus 64 kbps stereo 48 kHz)",
+      "license": "CC0-1.0",
+      "sources": [
+        {
+          "title": "Applause 2 (Freesound #277021)",
+          "author": "Sandermotions",
+          "url": "https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav",
+          "license": "CC0-1.0",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "81d52260cee58e0f284a0236c9d4a0e40463df182ea869ee14da70bfa6258b5e"
+        },
+        {
+          "title": "Slow Starting Applause (PDSounds #331)",
+          "author": "stephan",
+          "url": "https://commons.wikimedia.org/wiki/File:Slow_starting_applause.ogg",
+          "license": "PD",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "6851e0c0e7f4953bcfcbd9f4c9b425ecfd2896e142332bc1607c214aef6cec68"
+        }
+      ],
+      "processing": "Mixed 0.2-5.6s of Sandermotions applause (0.85) with 29.4-34.8s of stephan outdoor cheering (1.15), HPF 110-120 Hz, LPF 7000-7500 Hz, 140 ms fade-in, 1.05 s fade-out, EBU R128 loudnorm I=-16 TP=-1.5, libopus 64k 48 kHz stereo"
+    },
+    {
+      "file": "crowd-cheer.m4a",
+      "role": "Start lights-out and checkered-flag grandstand cheer roar (AAC fallback for older Safari)",
+      "license": "CC0-1.0",
+      "sources": [
+        {
+          "title": "Applause 2 (Freesound #277021)",
+          "author": "Sandermotions",
+          "url": "https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav",
+          "license": "CC0-1.0",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "81d52260cee58e0f284a0236c9d4a0e40463df182ea869ee14da70bfa6258b5e"
+        },
+        {
+          "title": "Slow Starting Applause (PDSounds #331)",
+          "author": "stephan",
+          "url": "https://commons.wikimedia.org/wiki/File:Slow_starting_applause.ogg",
+          "license": "PD",
+          "downloadedAt": "2026-12-18",
+          "originalSha256": "6851e0c0e7f4953bcfcbd9f4c9b425ecfd2896e142332bc1607c214aef6cec68"
+        }
+      ],
+      "processing": "Same master WAV as crowd-cheer.opus, encoded AAC-LC 64k 48 kHz stereo (+faststart)"
+    }
+  ]
+}

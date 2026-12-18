@@ -23,8 +23,17 @@ import { SpeedEffect } from "../scene/SpeedEffect";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
+import { AeroState, type AeroInput } from "../audio/aero";
+import { AmbienceState, type AmbienceInput } from "../audio/ambience";
+import { getAudioEngine } from "../audio/AudioEngine";
+import { Drivetrain } from "../audio/Drivetrain";
+import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
+import { ENGINE_SPECS } from "../audio/params";
+import { SurfaceState, type SurfaceInput } from "../audio/surfaces";
 import type { CircuitDefinition } from "./Circuit";
 import type { CarDefinition } from "./Cars";
+
+const FORM_CONTROL_SELECTOR = "input, textarea, select, [contenteditable], [role='slider']";
 
 const required = <T extends Element>(selector: string): T => {
   const node = document.querySelector<T>(selector);
@@ -51,6 +60,51 @@ export class Game {
   private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
   private readonly hud: HUD;
   private readonly carId: CarDefinition["id"];
+  private readonly audio = getAudioEngine();
+  private readonly drivetrain: Drivetrain;
+  private readonly surfaceState: SurfaceState;
+  private readonly aeroState: AeroState;
+  private readonly ambienceState: AmbienceState;
+  private readonly ambienceInput: AmbienceInput = {
+    carX: 0,
+    carY: 0,
+    carZ: 0,
+    speed: 0,
+    topSpeed: 94,
+    progress: 0,
+    raceStarted: false,
+  };
+  private readonly surfaceInput: SurfaceInput = {
+    speed: 0,
+    topSpeed: 94,
+    steering: 0,
+    braking: false,
+    aeroLoad: 0,
+    lateralG: 0,
+    longitudinalG: 0,
+    slipAngle: 0,
+    index: 0,
+    side: 0,
+    along: 0,
+    dt: 0,
+  };
+  private readonly aeroInput: AeroInput = {
+    speed: 0,
+    topSpeed: 94,
+    aeroLoad: 0,
+    lateralG: 0,
+    longitudinalG: 0,
+    slipAngle: 0,
+    drive: 0,
+    braking: false,
+    offroad: false,
+    raceStarted: false,
+    elapsed: 0,
+    dt: 0,
+  };
+  private readonly startLights = new StartLightDirector();
+  private readonly offCourseDirector = new OffCourseDirector();
+  private readonly startCues: StartCue[] = [];
   private readonly clock = new Clock();
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
@@ -77,6 +131,8 @@ export class Game {
     offroad: false,
     checkpoint: 0,
     turn: 0,
+    gearLabel: "N",
+    revRatio: 0,
   };
   private readonly nearest = { index: 0, distance: 0, side: 0 } as NearestTrackResult;
   private readonly updatedNearest = { index: 0, distance: 0, side: 0 } as NearestTrackResult;
@@ -94,7 +150,9 @@ export class Game {
   private paused = false;
   private disposed = false;
   private progressIndex = 0;
+  private lapTravelIndex = 0;
   private nearestIndex = 0;
+  private currentSlope = 0;
   private checkpoint = 0;
   private countdown = 3.8;
   private offCourseTime = 0;
@@ -104,7 +162,13 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition) {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
-    this.hud = new HUD(this.stage);
+    this.drivetrain = new Drivetrain(ENGINE_SPECS[this.carId] ?? ENGINE_SPECS.formula);
+    this.surfaceState = new SurfaceState(this.stage.surface);
+    const reducedMotion =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.aeroState = new AeroState(reducedMotion);
+    this.ambienceState = new AmbienceState(this.stage.crossover);
+    this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
     this.car = new RaceCar(carDefinition);
@@ -121,7 +185,7 @@ export class Game {
     this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
     this.scene.environmentIntensity = .68;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
-    this.scene.fog = new FogExp2(0xbfd2db, 0.00176);
+    this.scene.fog = new FogExp2(0xbfd2db, circuit.id === "suzuka" ? 0.00105 : 0.00176);
     this.scene.add(this.stage.root, this.car.root);
     this.car.root.position.copy(this.startPose.position);
     this.car.root.rotation.y = this.heading;
@@ -188,6 +252,7 @@ export class Game {
     sessionStorage.setItem("racers-go-camera", this.onboardSelected ? "onboard" : "chase");
     this.updateCameraLabel();
     this.applyCamera();
+    this.audio.setOnboard(this.onboardSelected, true);
   };
 
   private applyCamera(): void {
@@ -218,6 +283,14 @@ export class Game {
   start(): void {
     if (this.disposed || this.running) return;
     this.running = true;
+    this.drivetrain.reset();
+    this.surfaceState.reset();
+    this.aeroState.reset();
+    this.ambienceState.reset();
+    this.startLights.reset();
+    this.offCourseDirector.reset();
+    this.audio.unlock();
+    this.audio.attachRace(this.carId, this.stage.id, this.onboardSelected);
     this.applyCamera();
     this.hud.show();
     this.clock.start();
@@ -245,6 +318,13 @@ export class Game {
         this.raceStarted = true;
       }
     }
+    const cues = this.startLights.update(this.countdown, this.raceStarted, this.stage.startLights.length, this.startCues);
+    for (let i = 0; i < cues.length; i += 1) {
+      const cue = cues[i];
+      if (cue.type === "start-light") this.audio.startLight(cue.index);
+      else if (cue.type === "lights-out") this.audio.lightsOut();
+      else this.audio.launch();
+    }
 
     const throttle = this.input.axis(THROTTLE_NEGATIVE, THROTTLE_POSITIVE);
     const steerTarget = this.raceStarted
@@ -252,7 +332,7 @@ export class Game {
       : 0;
     const braking = this.input.isDownCode("Space");
     this.stage.nearestInto(this.car.root.position, this.nearestIndex, this.nearest);
-    const offroad = Math.abs(this.nearest.side) > this.stage.roadWidth - 0.7;
+    const offroad = this.stage.surfaceGrip(this.nearest.index, this.nearest.side) < 0.7;
     const steerRate = braking ? 10 : 8.5;
     this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * dt));
     this.dynamicsInput.dt = dt;
@@ -273,17 +353,46 @@ export class Game {
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
     this.car.root.position.addScaledVector(this.formulaDynamics.velocity, dt);
 
+    const prevIndex = this.nearestIndex;
     this.stage.nearestInto(this.car.root.position, this.nearest.index, this.updatedNearest);
+    // Keep the car physically contained inside the perimeter walls and bridge rails.
+    const wallLimit = this.stage.barrierOffset(this.updatedNearest.index, this.updatedNearest.side) - 1.15;
+    if (Math.abs(this.updatedNearest.side) > wallLimit) {
+      const sideSign = Math.sign(this.updatedNearest.side);
+      const clampedSide = sideSign * wallLimit;
+      const push = clampedSide - this.updatedNearest.side;
+      const normal = this.stage.normal(this.updatedNearest.index);
+      this.car.root.position.x += normal.x * push;
+      this.car.root.position.z += normal.z * push;
+      const outward = this.formulaDynamics.velocity.x * normal.x * sideSign + this.formulaDynamics.velocity.z * normal.z * sideSign;
+      if (outward > 0) {
+        this.formulaDynamics.velocity.x -= normal.x * sideSign * outward;
+        this.formulaDynamics.velocity.z -= normal.z * sideSign * outward;
+      }
+      this.formulaDynamics.velocity.multiplyScalar(0.92);
+      this.speed = this.formulaDynamics.velocity.dot(this.forward);
+      this.updatedNearest.side = clampedSide;
+      this.updatedNearest.distance = wallLimit;
+    }
+
+    const sampleCount = this.stage.samples.length - 1;
+    let indexDelta = this.updatedNearest.index - prevIndex;
+    if (indexDelta > sampleCount / 2) indexDelta -= sampleCount;
+    else if (indexDelta < -sampleCount / 2) indexDelta += sampleCount;
     this.nearestIndex = this.updatedNearest.index;
-    if (this.updatedNearest.index > this.progressIndex - 8) this.progressIndex = Math.max(this.progressIndex, this.updatedNearest.index);
-    this.car.root.position.y += (this.stage.roadHeight(this.updatedNearest.index) - this.car.root.position.y) * Math.min(1, dt * 12);
+    this.lapTravelIndex = Math.max(0, this.lapTravelIndex + indexDelta);
+    this.progressIndex = Math.min(sampleCount, Math.max(this.progressIndex, Math.round(this.lapTravelIndex)));
+
+    const surface = this.stage.roadSurfaceAt(this.car.root.position, this.nearestIndex);
+    this.currentSlope = surface.slope;
+    this.car.root.position.y = surface.height + 0.345;
     this.car.root.rotation.y = this.heading;
     this.updateSun();
-    const position = this.car.root.position;
-    const axis = this.stage.tangent(this.nearestIndex);
-    const origin = this.stage.samples[this.nearestIndex];
-    const along = (position.x - origin.x) * axis.x + (position.z - origin.z) * axis.z;
-    this.car.align(origin.y + .075 + along * axis.y, Math.asin(axis.y), this.heading - Math.atan2(-axis.x, -axis.z));
+    this.car.align(
+      surface.height,
+      surface.slope,
+      this.heading - Math.atan2(-surface.tangent.x, -surface.tangent.z),
+    );
     this.feedback.longitudinalG = this.longitudinalG;
     this.feedback.lateralG = this.lateralG;
     this.feedback.slipAngle = this.slipAngle;
@@ -292,18 +401,82 @@ export class Game {
     this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
 
     if (this.raceStarted) this.elapsed += dt;
-    const progress = this.progressIndex / (this.stage.samples.length - 1);
-    this.updateCheckpoints(this.updatedNearest.index);
-    const lookAhead = Math.min(this.stage.samples.length - 1, this.updatedNearest.index + 22);
+    const progress = this.progressIndex / sampleCount;
+    this.updateCheckpoints();
+    const lookStep = this.stage.uniformSpacing ? 10 : 22;
+    const lookAhead = (this.updatedNearest.index + lookStep) % sampleCount;
     const lookTangent = this.stage.tangent(lookAhead);
     const currentTangent = this.stage.tangent(this.updatedNearest.index);
     const turn = lookTangent.z * currentTangent.x - lookTangent.x * currentTangent.z;
+    const drivetrainFrame = this.drivetrain.update(
+      this.speed,
+      Math.max(0, throttle),
+      this.dynamicsInput.braking,
+      this.raceStarted,
+      dt,
+    );
+    const origin = this.stage.samples[this.updatedNearest.index];
+    const along =
+      (this.car.root.position.x - origin.x) * currentTangent.x +
+      (this.car.root.position.z - origin.z) * currentTangent.z;
+    const sIn = this.surfaceInput;
+    sIn.speed = this.speed;
+    sIn.topSpeed = this.topSpeed;
+    sIn.steering = this.steering;
+    sIn.braking = this.dynamicsInput.braking;
+    sIn.aeroLoad = this.aeroLoad;
+    sIn.lateralG = this.lateralG;
+    sIn.longitudinalG = this.longitudinalG;
+    sIn.slipAngle = this.slipAngle;
+    sIn.index = this.updatedNearest.index;
+    sIn.side = this.updatedNearest.side;
+    sIn.along = along;
+    sIn.dt = dt;
+    const surfaceFrame = this.surfaceState.update(sIn);
+
+    const aIn = this.aeroInput;
+    aIn.speed = this.speed;
+    aIn.topSpeed = this.topSpeed;
+    aIn.aeroLoad = this.aeroLoad;
+    aIn.lateralG = this.lateralG;
+    aIn.longitudinalG = this.longitudinalG;
+    aIn.slipAngle = this.slipAngle;
+    aIn.drive = this.dynamicsInput.drive;
+    aIn.braking = this.dynamicsInput.braking;
+    aIn.offroad = offroad;
+    aIn.raceStarted = this.raceStarted;
+    aIn.elapsed = this.elapsed;
+    aIn.dt = dt;
+    const aeroFrame = this.aeroState.update(aIn);
+
+    const ambIn = this.ambienceInput;
+    ambIn.carX = this.car.root.position.x;
+    ambIn.carY = this.car.root.position.y;
+    ambIn.carZ = this.car.root.position.z;
+    ambIn.speed = this.speed;
+    ambIn.topSpeed = this.topSpeed;
+    ambIn.progress = progress;
+    ambIn.raceStarted = this.raceStarted;
+    const ambienceFrame = this.ambienceState.update(ambIn);
+
+    this.audio.update(
+      drivetrainFrame,
+      surfaceFrame,
+      aeroFrame,
+      ambienceFrame,
+      Math.abs(this.speed),
+      this.dynamicsInput.braking,
+      dt,
+    );
+
     this.hudTelemetry.speed = this.speed;
     this.hudTelemetry.elapsed = this.elapsed;
     this.hudTelemetry.progress = progress;
     this.hudTelemetry.offroad = offroad;
     this.hudTelemetry.checkpoint = this.checkpoint;
     this.hudTelemetry.turn = turn;
+    this.hudTelemetry.gearLabel = drivetrainFrame.gearLabel;
+    this.hudTelemetry.revRatio = drivetrainFrame.rpmNorm;
     this.hud.update(this.hudTelemetry);
 
     this.updateCamera(dt, braking || throttle < 0);
@@ -314,13 +487,25 @@ export class Game {
     this.checkFailure(dt, this.updatedNearest.distance, progress);
   }
 
-  private updateCheckpoints(nearestIndex: number): void {
+  private updateCheckpoints(): void {
     const targetIndex = this.stage.checkpointIndices[this.checkpoint];
     const target = this.stage.checkpoints[this.checkpoint];
     if (targetIndex === undefined || !target) return;
-    const gateRadius = this.stage.roadWidth + 5;
-    if (nearestIndex >= targetIndex - 2 && this.car.root.position.distanceTo(target) <= gateRadius) {
+    const isFinish = this.checkpoint === this.stage.checkpointIndices.length - 1;
+    if (isFinish) {
+      const sampleCount = this.stage.samples.length - 1;
+      const finishTangent = this.stage.tangent(0);
+      const alongFinish =
+        (this.car.root.position.x - target.x) * finishTangent.x +
+        (this.car.root.position.z - target.z) * finishTangent.z;
+      if (this.lapTravelIndex >= sampleCount - 2 && alongFinish >= 0) {
+        this.checkpoint += 1;
+      }
+      return;
+    }
+    if (this.lapTravelIndex >= targetIndex && Math.abs(this.updatedNearest.side) <= this.stage.roadWidth + 24) {
       this.checkpoint += 1;
+      this.audio.split(this.checkpoint);
     }
   }
 
@@ -337,6 +522,11 @@ export class Game {
     const strandedOffCourse = distanceFromCourse > this.stage.roadWidth + 9 && Math.abs(this.speed) < 1.2;
     this.offCourseTime = beyondRecoveryArea ? this.offCourseTime + dt : Math.max(0, this.offCourseTime - dt * 2);
     this.stuckTime = strandedOffCourse ? this.stuckTime + dt : 0;
+    const warningCue = this.offCourseDirector.update(this.offCourseTime, this.elapsed);
+    if (warningCue) {
+      if (warningCue.type === "pulse") this.audio.offCoursePulse(warningCue.urgency);
+      else this.audio.offCourseClear();
+    }
 
     if (distanceFromCourse > 105) {
       this.fail("Stage boundary crossed.", progress);
@@ -352,6 +542,8 @@ export class Game {
     this.running = false;
     this.input.clear();
     this.renderer.setAnimationLoop(null);
+    this.audio.hush();
+    this.audio.fail();
     this.hud.hide();
     required<HTMLElement>("#failure-reason").textContent = reason;
     required<HTMLElement>("#failure-time").textContent = HUD.formatTime(this.elapsed);
@@ -362,7 +554,13 @@ export class Game {
 
   private updateCamera(dt: number, braking: boolean, snap = false): void {
     if (this.onboardSelected) {
-      this.onboard?.update(this.camera, this.speed, this.steering);
+      this.onboard?.update(
+        this.camera,
+        this.speed,
+        this.steering,
+        this.drivetrain.frame.gearLabel,
+        this.drivetrain.frame.rpmNorm,
+      );
       return;
     }
     // Carry the camera through the car's translation before smoothing its
@@ -381,7 +579,7 @@ export class Game {
     const follow = snap ? 1 : 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
     this.camera.position.lerp(this.cameraGoal, follow);
     this.lookGoal.copy(this.car.root.position).addScaledVector(this.forward, 10.5);
-    this.lookGoal.y -= 1.07;
+    this.lookGoal.y += Math.sin(this.currentSlope) * 6.5 - 1.07;
     this.camera.lookAt(this.lookGoal);
     this.camera.rotateZ(-this.lateralG * 0.0035);
     const targetFov = 55 + speedEffect * 9;
@@ -398,6 +596,8 @@ export class Game {
     this.running = false;
     this.renderer.setAnimationLoop(null);
     const result = this.hud.finish(this.elapsed);
+    this.audio.hush();
+    this.audio.finish(result.isBest, result.delta === null);
     this.hud.hide();
     required<HTMLElement>("#finish-title").textContent = result.isBest ? "Record!" : "Finished";
     required<HTMLElement>("#final-time").textContent = HUD.formatTime(this.elapsed);
@@ -417,6 +617,8 @@ export class Game {
 
   private readonly onGlobalKey = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    const target = event.target as HTMLElement | null;
+    if (event.code !== "Escape" && target?.closest(FORM_CONTROL_SELECTOR)) return;
     if (event.code === "KeyC" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       this.toggleCamera();
       return;
@@ -431,6 +633,7 @@ export class Game {
       this.paused = !this.paused;
       this.input.clear();
       this.clock.getDelta();
+      this.audio.setPaused(this.paused);
       required<HTMLElement>("#pause-screen").classList.toggle("visible", this.paused);
       if (this.paused) required<HTMLButtonElement>("#resume-button").focus();
     }
@@ -440,6 +643,7 @@ export class Game {
     if (!this.paused || this.disposed) return;
     this.paused = false;
     this.clock.getDelta();
+    this.audio.setPaused(false);
     required<HTMLElement>("#pause-screen").classList.remove("visible");
     required<HTMLCanvasElement>("#game").focus();
   }
@@ -459,6 +663,7 @@ export class Game {
     this.running = false;
     this.paused = false;
     this.renderer.setAnimationLoop(null);
+    this.audio.detachRace();
     this.hud.hide();
     globalThis.removeEventListener("resize", this.resize);
     globalThis.removeEventListener("keydown", this.onGlobalKey);
