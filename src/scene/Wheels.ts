@@ -57,7 +57,7 @@ export function paintTyre(wheel: Object3D, speed: { value: number }) {
   return material;
 }
 
-// Both cars use the same 310 mm front slick. Build the right-hand deflector
+// All cars use the same 310 mm front slick. Build the right-hand deflector
 // in the wheel's local frame, then mirror it on the left steering pivot.
 export function wheelDeflector(radius: number) {
   const deflector = new Group();

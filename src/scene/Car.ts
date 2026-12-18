@@ -11,6 +11,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
+import { liveries } from "./Livery";
 import { paintTyre, wheelDeflector } from "./Wheels";
 
 interface CarDynamicsFeedback {
@@ -39,12 +40,12 @@ function template(car: CarDefinition): Promise<CarTemplate> {
     canvas.width = 512;
     canvas.height = 64;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = car.id === "retro-force" ? "#ffcc09" : "#003c48";
+    ctx.fillStyle = liveries[car.id].wingText;
     ctx.font = "italic 1000 59px Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(
-      car.id === "formula" ? "R E T R O   F O R C E" : "E – M O D E R N",
+      car.name.toUpperCase().replace("-", "–").split("").join(" "),
       256,
       canvas.height / 2,
       490,

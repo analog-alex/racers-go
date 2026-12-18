@@ -4,10 +4,13 @@
 
 ## Play
 
-Choose between two single-seaters.
+Choose from five single-seaters.
 
 - **Retro Force** — a modern single-seater tuned for precision.
 - **E-Modern** — a black-and-yellow retro-modern Grand Prix car.
+- **Rosso Corsa** — a scarlet Italian-style racer with yellow stripes over the nose and sidepods.
+- **Silver Arc** — a satin gray racer with mint pinstripes and gunmetal wheels.
+- **Blue Shift** — a dark navy racer with cobalt stripes and silver wheels.
 
 The game currently includes two circuits:
 
@@ -27,7 +30,7 @@ Each stage has split gates, progress tracking, a minimap, a countdown, failure r
 | Reset stage | `R` |
 | Pause / resume | `Esc` |
 
-Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Both cars have a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
+Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
 
 ## Local development
 
@@ -52,16 +55,16 @@ src/
 ├── core/       # game loop, input, circuit definitions, vehicle dynamics
 ├── scene/      # Three.js stages, cars, materials, and scenery
 └── ui/         # HUD and timing/result interfaces
-public/models/  # two authored vehicles with independent wheels
+public/models/  # five vehicles with independent wheels, cockpit and glove models
 public/images/  # in-game captures used on the menu and track cards
-tools/          # Blender source for both vehicle models
+tools/          # Blender source for the vehicle models
 ```
 
-Both cars use the same FormulaDynamics settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
+All cars use the same FormulaDynamics settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
 
 ## Vehicle and circuit art
 
-Both GLBs are ready to use. To rebuild them after editing the meshes in
+The car GLBs are ready to use. To rebuild them after editing the meshes in
 `tools/build_cars.py`, run this command from the project root on macOS.
 
 ```sh
@@ -93,7 +96,7 @@ ba --session racers-tcam session.shutdown
 This exports `public/models/tcam.glb` and saves a Blender study and preview in
 `work/`. The `Halo` mesh is in chassis coordinates. The `Helmet` mesh has a
 local pivot for independent movement. `src/scene/TCam.ts` controls the camera
-mount, helmet motion and team graphics.
+mount, helmet motion and team graphics. `src/scene/Livery.ts` defines each team's colours.
 
 The car exporter uses metres with +Y up, −Z forward and tyre contact at Y = 0.
 Each car has a chassis, a separate exterior cockpit and four wheel nodes with radius metadata. The renderer

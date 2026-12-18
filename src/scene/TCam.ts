@@ -1,5 +1,7 @@
 import { CanvasTexture, Group, MathUtils, Mesh, Object3D, SRGBColorSpace } from "three";
+import { CARS, type CarId } from "../core/Cars";
 import type { FormulaDynamicsResult } from "../core/FormulaDynamics";
+import { liveries } from "./Livery";
 
 // The T-cam sits on the left end of the roll hoop's crossbar. Keep the
 // mount rigid so the driver's movements are visible against the halo.
@@ -64,18 +66,19 @@ function livery(width: number, height: number, draw: (ctx: CanvasRenderingContex
   return texture;
 }
 
-export function decorateCockpit(model: Group, modern: boolean) {
-  const number = modern ? "02" : "01";
-  const team = modern ? "#151725" : "#033440";
-  const stripe = modern ? "#ffbf00" : "#efb968";
+export function decorateCockpit(model: Group, id: CarId) {
+  const number = CARS[id].code.slice(-2);
+  const name = CARS[id].name.toUpperCase().replace("-", "–");
+  const { team, stripe, helmet, initials } = liveries[id];
+  const whiteHalo = id === "formula";
   const white = "#fffdf2";
 
   const halo = livery(4096, 512, (ctx) => {
-    const ink = modern ? white : team;
+    const ink = whiteHalo ? team : white;
     ctx.translate(2048, 0);
-    ctx.fillStyle = modern ? team : "#ffffff";
+    ctx.fillStyle = whiteHalo ? "#ffffff" : team;
     ctx.fillRect(-2048, 0, 4096, 512);
-    if (modern) {
+    if (!whiteHalo) {
       ctx.fillStyle = "#0a101a";
       ctx.fillRect(-2048, 316, 4096, 196);
     }
@@ -86,14 +89,14 @@ export function decorateCockpit(model: Group, modern: boolean) {
     ctx.fillStyle = ink;
     ctx.font = "italic 800 117px Arial, sans-serif";
     for (const side of [-1, 1]) {
-      ctx.fillText(modern ? "E–MODERN" : "RETRO FORCE", side * 386, 193, 424);
+      ctx.fillText(name, side * 386, 193, 424);
       ctx.fillText("RACERS  //  GO", side * 1030, 197, 360);
       ctx.fillStyle = stripe;
       for (let i = 0; i < 3; i++) ctx.fillRect(side * (718 + i * 27), 122, 13, 135);
       ctx.fillStyle = ink;
     }
     ctx.font = "bold 92px Arial, sans-serif";
-    ctx.fillText("◆  " + (modern ? "E M" : "R F") + "  ◆", 0, 400, 191);
+    ctx.fillText("◆  " + initials.split("").join(" ") + "  ◆", 0, 400, 191);
     ctx.beginPath();
     ctx.moveTo(-117, 41);
     ctx.lineTo(117, 41);
@@ -113,14 +116,13 @@ export function decorateCockpit(model: Group, modern: boolean) {
 
   // Planar UVs across the crown keep the racing number legible at the pole.
   const crown = livery(1024, 1024, (ctx) => {
-    const primary = modern ? "#ffb800" : "#e9372e";
     ctx.translate(512, 512);
-    ctx.fillStyle = modern ? team : white;
+    ctx.fillStyle = whiteHalo ? white : team;
     ctx.fillRect(-512, -512, 1024, 1024);
     // A compact roundel, interrupted by swept wing stripes on both sides.
     ctx.translate(0, -82);
     ctx.scale(1, 0.74);
-    for (const [radius, color] of [[420, team], [399, stripe], [385, team], [356, white], [337, primary]] as const) {
+    for (const [radius, color] of [[420, team], [399, stripe], [385, team], [356, white], [337, helmet]] as const) {
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
@@ -175,7 +177,7 @@ export function decorateCockpit(model: Group, modern: boolean) {
       ctx.fillRect(side * 67, -188, 6, 472);
       ctx.fillStyle = white;
       ctx.font = "italic 900 63px Arial, sans-serif";
-      ctx.fillText(modern ? "EM" : "RF", 0, -55, 96);
+      ctx.fillText(initials, 0, -55, 96);
       ctx.fillStyle = stripe;
       ctx.fillRect(-42, -39, 84, 5);
       for (let i = 0; i < 4; i++) {
@@ -200,8 +202,8 @@ export function decorateCockpit(model: Group, modern: boolean) {
   model.traverse((part) => {
     if (!(part instanceof Mesh)) return;
     const material = part.material;
-    if (!modern && material.name === "Halo support") {
-      material.color.setHex(0xffffff);
+    if (id !== "retro-force" && material.name === "Halo support") {
+      material.color.set(whiteHalo ? "#ffffff" : team);
       material.metalness = 0;
       material.roughness = 0.32;
     }
