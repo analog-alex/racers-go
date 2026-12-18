@@ -20,7 +20,6 @@ import { onboardFov } from "../scene/TCam";
 import { Onboard } from "../scene/Onboard";
 import { RaceCar } from "../scene/Car";
 import { SpeedEffect } from "../scene/SpeedEffect";
-import { SpeedLines } from "../scene/SpeedLines";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
@@ -46,8 +45,7 @@ export class Game {
   private readonly stage: Stage;
   private readonly car: RaceCar;
   private readonly sun = new DirectionalLight(0xfff0db, 3.38);
-  private readonly speedEffect = new SpeedEffect();
-  private readonly speedLines: SpeedLines;
+  private readonly speedEffect: SpeedEffect;
   private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
   private onboard?: Onboard;
   private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
@@ -106,24 +104,25 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition) {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
-    this.speedLines = new SpeedLines(this.topSpeed);
     this.hud = new HUD(this.stage);
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
     this.car = new RaceCar(carDefinition);
     this.heading = this.startPose.heading;
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    // The main view is antialiased in SpeedEffect's colour/depth target.
+    this.renderer = new WebGLRenderer({ canvas, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
+    this.speedEffect = new SpeedEffect(this.renderer);
 
     this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
     this.scene.environmentIntensity = .68;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.scene.fog = new FogExp2(0xbfd2db, 0.00176);
-    this.scene.add(this.stage.root, this.car.root, this.speedLines.root);
+    this.scene.add(this.stage.root, this.car.root);
     this.car.root.position.copy(this.startPose.position);
     this.car.root.rotation.y = this.heading;
 
@@ -171,7 +170,7 @@ export class Game {
     this.onboard = new Onboard(this.car, this.carId, glove.scene, cockpit.scene);
     // Compile and render behind the loading screen so model uploads and the
     // first shadow pass cannot hitch the first visible race frame.
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await this.speedEffect.compile(this.scene, this.camera);
     if (this.disposed) return;
     this.ready = true;
     this.applyCamera();
@@ -203,10 +202,9 @@ export class Game {
     this.render();
   }
 
-  private render(): void {
+  private render(dt = 0): void {
     if (this.onboardSelected) this.onboard?.renderMirrors(this.renderer, this.scene, this.elapsed);
-    this.renderer.render(this.scene, this.camera);
-    this.speedEffect.render(this.renderer, this.speed / this.topSpeed, this.elapsed, this.onboardSelected);
+    this.speedEffect.render(this.scene, this.camera, this.speed / this.topSpeed, dt, this.onboardSelected);
   }
 
   private updateSun(): void {
@@ -228,9 +226,10 @@ export class Game {
 
   private readonly frame = (): void => {
     if (this.disposed || !this.running) return;
+    // Use the same simulation interval for camera travel and shutter speed.
     const dt = Math.min(0.04, this.clock.getDelta());
     if (!this.paused) this.update(dt);
-    this.render();
+    this.render(this.paused ? 0 : dt);
   };
 
   private update(dt: number): void {
@@ -291,7 +290,6 @@ export class Game {
     this.feedback.aeroLoad = this.aeroLoad;
     this.car.update(this.speed, this.steering, dt, this.elapsed, this.feedback);
     this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
-    this.speedLines.update(this.car.root.position, this.heading, this.speed, this.lateralG, dt);
 
     if (this.raceStarted) this.elapsed += dt;
     const progress = this.progressIndex / (this.stage.samples.length - 1);
@@ -451,6 +449,7 @@ export class Game {
     if (this.onboardSelected) this.camera.fov = onboardFov(this.camera.aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false);
+    this.speedEffect.resize();
     if (this.ready && !this.running) this.render();
   };
 
@@ -468,7 +467,6 @@ export class Game {
     document.body.classList.remove("onboard");
     this.onboard?.dispose();
     this.car.dispose();
-    this.speedLines.dispose();
     this.speedEffect.dispose();
     this.stage.dispose();
     this.sun.shadow.dispose();
