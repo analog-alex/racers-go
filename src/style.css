@@ -372,7 +372,7 @@ kbd { display: inline-grid; place-items: center; min-width: 26px; padding: 4px 7
 #hud:is([data-circuit="silverstone"], [data-circuit="suzuka"]) #countdown { color: var(--f1-cyan); text-shadow: 8px 8px 0 rgba(12,31,61,.6); }
 
 #pause-screen, #game-over-screen { background: rgba(5,24,22,.52); backdrop-filter: blur(7px); }
-.modal-card { position: absolute; top: 50%; left: 50%; width: min(440px, calc(100vw - 40px)); padding: 42px; transform: translate(-50%, -50%); text-align: center; }
+.modal-card { position: absolute; top: 50%; left: 50%; width: min(440px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 42px; transform: translate(-50%, -50%); text-align: center; }
 .modal-card h2 { margin: 0 0 28px; font-size: 76px; line-height: .9; text-transform: uppercase; font-style: italic; }
 .modal-card > p:last-child { margin: 25px 0 0; color: rgba(248,244,223,.55); font: 400 10px/1.5 "DM Mono", monospace; text-transform: uppercase; }
 
@@ -590,3 +590,54 @@ body.onboard #hud .timing-card { scale: .84; transform-origin: top left; }
 }
 .hud-audio-toggle:hover { opacity: 1; border-color: #61e5e8; }
 .hud-audio-toggle.is-muted { color: rgba(248, 244, 223, .5); border-color: rgba(248, 244, 223, .25); }
+
+.audio-panel {
+  margin: 22px 0 0;
+  border-top: 1px solid rgba(97, 229, 232, .24);
+  padding-top: 14px;
+  text-align: left;
+}
+.audio-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  cursor: pointer;
+  color: rgba(248, 244, 223, .8);
+  font: 500 10px/1.4 "DM Mono", monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.audio-panel > summary::-webkit-details-marker { display: none; }
+.audio-panel > summary b { color: #61e5e8; font-weight: 500; }
+.audio-panel > summary:hover, .audio-panel > summary:focus-visible { color: #fff; outline: none; }
+.audio-sliders {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.audio-slider {
+  display: grid;
+  grid-template-columns: 62px 1fr 38px;
+  align-items: center;
+  gap: 10px;
+  font: 500 10px/1 "DM Mono", monospace;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: rgba(248, 244, 223, .72);
+}
+.audio-slider input[type="range"] {
+  width: 100%;
+  accent-color: #61e5e8;
+  cursor: pointer;
+}
+.audio-slider output {
+  text-align: right;
+  color: #61e5e8;
+}
+.audio-hint {
+  margin: 12px 0 0;
+  color: rgba(248, 244, 223, .45);
+  font: 400 9px/1.4 "DM Mono", monospace;
+  letter-spacing: .06em;
+}

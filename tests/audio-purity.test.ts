@@ -5,6 +5,8 @@ const PURE_AUDIO_FILES = [
   "src/audio/Drivetrain.ts",
   "src/audio/events.ts",
   "src/audio/lifecycle.ts",
+  "src/audio/surfaces.ts",
+  "src/audio/aero.ts",
 ];
 
 const FORBIDDEN = [/\bdocument\b/, /\bwindow\b/, /\bAudioContext\b/, /\blocalStorage\b/, /\bsessionStorage\b/];

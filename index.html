@@ -218,6 +218,32 @@
         <p class="kicker">Stage suspended</p>
         <h2>Paused</h2>
         <button id="resume-button" class="primary-button" type="button">Keep driving</button>
+        <details class="audio-panel" id="audio-panel">
+          <summary><span>Sound mixer</span><b data-audio-summary>On · 60%</b></summary>
+          <div class="audio-sliders">
+            <label class="audio-slider">
+              <span>Master</span>
+              <input type="range" min="0" max="100" step="1" value="60" data-audio-bus="master" aria-valuetext="60 percent" />
+              <output>60%</output>
+            </label>
+            <label class="audio-slider">
+              <span>Engine</span>
+              <input type="range" min="0" max="100" step="1" value="72" data-audio-bus="engine" aria-valuetext="72 percent" />
+              <output>72%</output>
+            </label>
+            <label class="audio-slider">
+              <span>Effects</span>
+              <input type="range" min="0" max="100" step="1" value="75" data-audio-bus="sfx" aria-valuetext="75 percent" />
+              <output>75%</output>
+            </label>
+            <label class="audio-slider">
+              <span>UI</span>
+              <input type="range" min="0" max="100" step="1" value="35" data-audio-bus="ui" aria-valuetext="35 percent" />
+              <output>35%</output>
+            </label>
+          </div>
+          <p class="audio-hint">iPhone: no sound? Check the hardware silent switch.</p>
+        </details>
         <p><kbd>Esc</kbd> Resume · <kbd>C</kbd> Camera · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</p>
       </section>
     </main>

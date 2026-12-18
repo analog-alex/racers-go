@@ -15,6 +15,7 @@ import {
   Vector3,
 } from "three";
 import type { CircuitDefinition } from "../core/Circuit";
+import { buildTrackSurface, type TrackSurface } from "../audio/surfaces";
 import { buildVenue } from "./Venue";
 import { createSilverstoneMaterials, type SilverstoneMaterials } from "./SilverstoneMaterials";
 
@@ -141,6 +142,7 @@ export class Stage {
   readonly checkpointIndices = [140, 280, 420, 560, 700] as const;
   readonly bridgeRange: readonly [number, number] | null;
   readonly kerbRuns: ReadonlyArray<readonly [number, number, -1 | 1]>;
+  readonly surface: TrackSurface;
   readonly uniformSpacing: boolean;
   private readonly renderSamples: Vector3[];
   private readonly renderNormals: Vector3[];
@@ -224,6 +226,19 @@ export class Stage {
     this.groundWidth = Math.max(2400, maxX - minX + 900);
     this.groundDepth = Math.max(2400, maxZ - minZ + 900);
     this.roadWidth = 14;
+    const segmentLengths = new Float32Array(this.samples.length);
+    for (let i = 0; i < this.samples.length; i += 1) {
+      const next = i + 1 < this.samples.length ? i + 1 : 0;
+      segmentLengths[i] = this.samples[i].distanceTo(this.samples[next]);
+    }
+    this.surface = buildTrackSurface(
+      this.samples.length,
+      segmentLengths,
+      this.vergeLimits,
+      this.kerbRuns,
+      this.roadWidth,
+      japan,
+    );
     this.silverstoneMaterials = createSilverstoneMaterials(japan);
     this.samples.forEach((_, index) => {
       const u = index / (this.samples.length - 1);

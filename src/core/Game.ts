@@ -23,10 +23,12 @@ import { SpeedEffect } from "../scene/SpeedEffect";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
+import { AeroState, type AeroInput } from "../audio/aero";
 import { getAudioEngine } from "../audio/AudioEngine";
 import { Drivetrain } from "../audio/Drivetrain";
 import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
 import { ENGINE_SPECS } from "../audio/params";
+import { SurfaceState, type SurfaceInput } from "../audio/surfaces";
 import type { CircuitDefinition } from "./Circuit";
 import type { CarDefinition } from "./Cars";
 
@@ -59,6 +61,36 @@ export class Game {
   private readonly carId: CarDefinition["id"];
   private readonly audio = getAudioEngine();
   private readonly drivetrain: Drivetrain;
+  private readonly surfaceState: SurfaceState;
+  private readonly aeroState: AeroState;
+  private readonly surfaceInput: SurfaceInput = {
+    speed: 0,
+    topSpeed: 94,
+    steering: 0,
+    braking: false,
+    aeroLoad: 0,
+    lateralG: 0,
+    longitudinalG: 0,
+    slipAngle: 0,
+    index: 0,
+    side: 0,
+    along: 0,
+    dt: 0,
+  };
+  private readonly aeroInput: AeroInput = {
+    speed: 0,
+    topSpeed: 94,
+    aeroLoad: 0,
+    lateralG: 0,
+    longitudinalG: 0,
+    slipAngle: 0,
+    drive: 0,
+    braking: false,
+    offroad: false,
+    raceStarted: false,
+    elapsed: 0,
+    dt: 0,
+  };
   private readonly startLights = new StartLightDirector();
   private readonly offCourseDirector = new OffCourseDirector();
   private readonly startCues: StartCue[] = [];
@@ -120,6 +152,10 @@ export class Game {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
     this.drivetrain = new Drivetrain(ENGINE_SPECS[this.carId] ?? ENGINE_SPECS.formula);
+    this.surfaceState = new SurfaceState(this.stage.surface);
+    const reducedMotion =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.aeroState = new AeroState(reducedMotion);
     this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
@@ -236,6 +272,8 @@ export class Game {
     if (this.disposed || this.running) return;
     this.running = true;
     this.drivetrain.reset();
+    this.surfaceState.reset();
+    this.aeroState.reset();
     this.startLights.reset();
     this.offCourseDirector.reset();
     this.audio.unlock();
@@ -364,7 +402,48 @@ export class Game {
       this.raceStarted,
       dt,
     );
-    this.audio.update(drivetrainFrame, Math.abs(this.speed), this.dynamicsInput.braking, dt);
+    const origin = this.stage.samples[this.updatedNearest.index];
+    const along =
+      (this.car.root.position.x - origin.x) * currentTangent.x +
+      (this.car.root.position.z - origin.z) * currentTangent.z;
+    const sIn = this.surfaceInput;
+    sIn.speed = this.speed;
+    sIn.topSpeed = this.topSpeed;
+    sIn.steering = this.steering;
+    sIn.braking = this.dynamicsInput.braking;
+    sIn.aeroLoad = this.aeroLoad;
+    sIn.lateralG = this.lateralG;
+    sIn.longitudinalG = this.longitudinalG;
+    sIn.slipAngle = this.slipAngle;
+    sIn.index = this.updatedNearest.index;
+    sIn.side = this.updatedNearest.side;
+    sIn.along = along;
+    sIn.dt = dt;
+    const surfaceFrame = this.surfaceState.update(sIn);
+
+    const aIn = this.aeroInput;
+    aIn.speed = this.speed;
+    aIn.topSpeed = this.topSpeed;
+    aIn.aeroLoad = this.aeroLoad;
+    aIn.lateralG = this.lateralG;
+    aIn.longitudinalG = this.longitudinalG;
+    aIn.slipAngle = this.slipAngle;
+    aIn.drive = this.dynamicsInput.drive;
+    aIn.braking = this.dynamicsInput.braking;
+    aIn.offroad = offroad;
+    aIn.raceStarted = this.raceStarted;
+    aIn.elapsed = this.elapsed;
+    aIn.dt = dt;
+    const aeroFrame = this.aeroState.update(aIn);
+
+    this.audio.update(
+      drivetrainFrame,
+      surfaceFrame,
+      aeroFrame,
+      Math.abs(this.speed),
+      this.dynamicsInput.braking,
+      dt,
+    );
 
     this.hudTelemetry.speed = this.speed;
     this.hudTelemetry.elapsed = this.elapsed;

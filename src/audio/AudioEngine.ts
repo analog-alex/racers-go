@@ -1,19 +1,25 @@
 import type { CarId } from "../core/Cars";
+import type { AeroFrame } from "./aero";
+import { AeroVoice } from "./AeroVoice";
 import { loadAudioSettings, saveAudioSettings, type AudioSettings } from "./AudioSettings";
 import type { DrivetrainFrame } from "./Drivetrain";
 import { EngineVoice } from "./EngineVoice";
 import { EventVoice } from "./EventVoice";
 import { AudioLifecycle } from "./lifecycle";
 import { clamp, ENGINE_SPECS } from "./params";
+import type { SurfaceFrame } from "./surfaces";
+import { SurfaceVoice } from "./SurfaceVoice";
 
 type SettingsListener = (settings: Readonly<AudioSettings>) => void;
+
+const CAMERA_CROSSFADE_SEC = 0.12;
 
 /**
  * Module-level singleton Web Audio engine.
  *
- * Keeps a single AudioContext alive across stage reloads/transitions, unlocks
- * lazily on the first user gesture (Safari/iOS safe), enforces anti-clipping
- * dynamics compression, and suspends automatically when paused or backgrounded.
+ * Owns one AudioContext across stage transitions, dual Chase / T-Cam perspective
+ * buses with a click-free 120 ms linear crossfade, optional synthetic asphalt
+ * reflection convolver, anti-clipping limiter, and automatic pause/tab suspend.
  */
 export class AudioEngine {
   private readonly lifecycle = new AudioLifecycle();
@@ -23,11 +29,24 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private masterDuck: GainNode | null = null;
-  private engineBus: GainNode | null = null;
+  private pauseFilter: BiquadFilterNode | null = null;
+
+  // Dual perspective crossfade buses
+  private chaseMaster: GainNode | null = null;
+  private tcamMaster: GainNode | null = null;
+
+  // Category buses (scaled by user settings & ducked on pause/finish)
+  private engineChaseBus: GainNode | null = null;
+  private engineTcamBus: GainNode | null = null;
+  private fxChaseBus: GainNode | null = null;
+  private fxTcamBus: GainNode | null = null;
+  private fxChassisBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private uiBus: GainNode | null = null;
-  private pauseFilter: BiquadFilterNode | null = null;
+
   private engineVoice: EngineVoice | null = null;
+  private surfaceVoice: SurfaceVoice | null = null;
+  private aeroVoice: AeroVoice | null = null;
   private eventVoice: EventVoice | null = null;
 
   private activeCarId: CarId | null = null;
@@ -57,8 +76,8 @@ export class AudioEngine {
   }
 
   /**
-   * Must be called synchronously inside a real user gesture (click / keydown /
-   * pointerdown) so Chrome, Firefox, and Safari unlock the AudioContext.
+   * Must be called synchronously inside a user gesture so Chrome, Firefox, and
+   * Safari unlock the AudioContext.
    */
   unlock(): void {
     if (this.lifecycle.current === "disposed") return;
@@ -72,7 +91,6 @@ export class AudioEngine {
 
     if (!this.unlockedOnce) {
       this.unlockedOnce = true;
-      // Play a 1-frame silent buffer to reliably unlock iOS Safari audio.
       try {
         const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
         const src = ctx.createBufferSource();
@@ -83,7 +101,6 @@ export class AudioEngine {
       } catch {
         // Ignore if context is unavailable.
       }
-      // Gentle first-run ramp so sound never startles on first click.
       if (this.masterGain) {
         const now = ctx.currentTime;
         this.masterGain.gain.cancelScheduledValues(now);
@@ -93,9 +110,8 @@ export class AudioEngine {
       }
     }
 
-    // If a race was attached before the gesture, spin up its voice now.
     if (this.activeCarId && !this.engineVoice && this.lifecycle.current === "running") {
-      this.buildEngineVoice(this.activeCarId, this.activeOnboard);
+      this.buildRaceVoices(this.activeCarId, this.activeOnboard);
     }
   }
 
@@ -133,7 +149,8 @@ export class AudioEngine {
       void this.ctx.resume().catch(() => {});
     }
 
-    this.buildEngineVoice(carId, onboard);
+    this.buildRaceVoices(carId, onboard);
+    this.applyPerspective(onboard, true);
     this.applyDuck(1, 0.08);
     if (this.pauseFilter) {
       this.pauseFilter.frequency.setTargetAtTime(20000, this.ctx.currentTime, 0.05);
@@ -144,18 +161,33 @@ export class AudioEngine {
     this.clearSuspendTimer();
     this.activeCarId = null;
     this.lifecycle.detach();
-    this.disposeEngineVoice();
+    this.disposeRaceVoices();
   }
 
-  update(frame: DrivetrainFrame, absSpeed: number, braking: boolean, dt: number): void {
-    if (!this.ctx || !this.engineVoice) return;
-    if (!this.lifecycle.isAudible) return;
-    this.engineVoice.update(frame, absSpeed, braking, dt);
+  update(
+    drivetrain: DrivetrainFrame,
+    surface: SurfaceFrame,
+    aero: AeroFrame,
+    absSpeed: number,
+    braking: boolean,
+    dt: number,
+  ): void {
+    if (!this.ctx || !this.lifecycle.isAudible) return;
+    this.engineVoice?.update(drivetrain, absSpeed, braking, dt);
+    this.surfaceVoice?.update(surface, dt);
+    this.aeroVoice?.update(aero);
   }
 
+  /**
+   * 120 ms linear crossfade between Chase and T-Cam buses using
+   * cancelAndHoldAtTime so rapid C toggling mid-lap or while paused never clicks.
+   */
   setOnboard(onboard: boolean, cue = false): void {
+    const changed = this.activeOnboard !== onboard;
     this.activeOnboard = onboard;
-    this.engineVoice?.setOnboard(onboard);
+    if (this.ctx && changed) {
+      this.applyPerspective(onboard, false);
+    }
     if (cue && this.eventVoice && !this.settings.muted) {
       this.eventVoice.camera(onboard);
     }
@@ -172,7 +204,7 @@ export class AudioEngine {
 
     const now = this.ctx.currentTime;
     if (paused) {
-      this.applyEngineDuck(0.0001, 0.06);
+      this.applyContinuousDuck(0.0001, 0.06);
       this.pauseFilter?.frequency.setTargetAtTime(600, now, 0.04);
       this.scheduleSuspend(1200);
     } else {
@@ -182,20 +214,29 @@ export class AudioEngine {
         void this.ctx.resume().catch(() => {});
       }
       this.pauseFilter?.frequency.setTargetAtTime(20000, now, 0.05);
-      this.applyEngineDuck(this.settings.engine, 0.08);
+      this.applyContinuousDuck(1, 0.08);
     }
   }
 
-  /** Fade continuous engine down cleanly on race finish or failure while letting stingers ring. */
+  /** Fade continuous race voices down on finish/fail while letting stingers ring. */
   hush(): void {
     this.clearSuspendTimer();
     this.lifecycle.hush();
     if (!this.ctx) return;
-    this.applyEngineDuck(0.0001, 0.12);
-    const voiceToStop = this.engineVoice;
+    this.applyContinuousDuck(0.0001, 0.12);
+
+    const engine = this.engineVoice;
+    const surface = this.surfaceVoice;
+    const aero = this.aeroVoice;
     this.engineVoice = null;
-    if (voiceToStop) {
-      globalThis.setTimeout(() => voiceToStop.dispose(), 450);
+    this.surfaceVoice = null;
+    this.aeroVoice = null;
+    if (engine || surface || aero) {
+      globalThis.setTimeout(() => {
+        engine?.dispose();
+        surface?.dispose();
+        aero?.dispose();
+      }, 450);
     }
   }
 
@@ -243,7 +284,7 @@ export class AudioEngine {
   shutdown(): void {
     this.clearSuspendTimer();
     this.lifecycle.dispose();
-    this.disposeEngineVoice();
+    this.disposeRaceVoices();
     if (this.visibilityBound) {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
       this.visibilityBound = false;
@@ -253,10 +294,16 @@ export class AudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.masterDuck = null;
-      this.engineBus = null;
+      this.pauseFilter = null;
+      this.chaseMaster = null;
+      this.tcamMaster = null;
+      this.engineChaseBus = null;
+      this.engineTcamBus = null;
+      this.fxChaseBus = null;
+      this.fxTcamBus = null;
+      this.fxChassisBus = null;
       this.sfxBus = null;
       this.uiBus = null;
-      this.pauseFilter = null;
       this.eventVoice = null;
       void closing.close().catch(() => {});
     }
@@ -271,10 +318,9 @@ export class AudioEngine {
 
     const ctx = new AudioCtx({ latencyHint: "interactive" });
     this.ctx = ctx;
-
     const now = ctx.currentTime;
 
-    // Master chain: BusSum (masterDuck) -> pauseFilter -> HPF 35Hz -> HighShelf -4dB@4.5k -> Glue Comp -> Limiter -> MasterGain -> destination
+    // Master chain: masterDuck -> pauseFilter -> HPF 35Hz -> HighShelf -4dB@4.5k -> Glue Comp -> Limiter -> MasterGain -> destination
     const masterDuck = ctx.createGain();
     masterDuck.gain.setValueAtTime(1, now);
 
@@ -319,10 +365,66 @@ export class AudioEngine {
       .connect(masterGain)
       .connect(ctx.destination);
 
-    const engineBus = ctx.createGain();
-    engineBus.gain.setValueAtTime(this.settings.engine, now);
-    engineBus.connect(masterDuck);
+    // Perspective buses
+    const chaseMaster = ctx.createGain();
+    chaseMaster.gain.setValueAtTime(this.activeOnboard ? 0 : 1, now);
+    chaseMaster.connect(masterDuck);
 
+    const tcamMaster = ctx.createGain();
+    tcamMaster.gain.setValueAtTime(this.activeOnboard ? 1 : 0, now);
+    // Subtle +0.08 pan reflects the left-offset roll-hoop T-cam mount relative to centerline.
+    if (typeof ctx.createStereoPanner === "function") {
+      const tcamPan = ctx.createStereoPanner();
+      tcamPan.pan.setValueAtTime(0.08, now);
+      tcamMaster.connect(tcamPan).connect(masterDuck);
+    } else {
+      tcamMaster.connect(masterDuck);
+    }
+
+    // Optional synthetic exterior asphalt reflection send on Chase (desktop only)
+    const chaseSend = ctx.createGain();
+    chaseSend.gain.setValueAtTime(1, now);
+    chaseSend.connect(chaseMaster);
+    if (!isLowPowerDevice()) {
+      const convolver = ctx.createConvolver();
+      convolver.buffer = createAsphaltReflectionIR(ctx);
+      const wetLp = ctx.createBiquadFilter();
+      wetLp.type = "lowpass";
+      wetLp.frequency.setValueAtTime(5200, now);
+      const wetGain = ctx.createGain();
+      wetGain.gain.setValueAtTime(0.11, now);
+      chaseSend.connect(convolver).connect(wetLp).connect(wetGain).connect(chaseMaster);
+    }
+
+    // Engine buses (scaled by settings.engine)
+    const engineChaseBus = ctx.createGain();
+    engineChaseBus.gain.setValueAtTime(this.settings.engine, now);
+    engineChaseBus.connect(chaseSend);
+
+    const engineTcamBus = ctx.createGain();
+    engineTcamBus.gain.setValueAtTime(this.settings.engine, now);
+    engineTcamBus.connect(tcamMaster);
+
+    // Continuous FX buses (tyres, kerbs, brakes, wind, aero — scaled by settings.sfx)
+    const fxChaseBus = ctx.createGain();
+    fxChaseBus.gain.setValueAtTime(this.settings.sfx, now);
+    fxChaseBus.connect(chaseSend);
+
+    const fxTcamBus = ctx.createGain();
+    fxTcamBus.gain.setValueAtTime(this.settings.sfx, now);
+    fxTcamBus.connect(tcamMaster);
+
+    // Direct chassis conduction (stronger in T-Cam rigid mount, softer in Chase)
+    const fxChassisBus = ctx.createGain();
+    fxChassisBus.gain.setValueAtTime(this.settings.sfx, now);
+    const chassisChaseSend = ctx.createGain();
+    chassisChaseSend.gain.setValueAtTime(0.55, now);
+    const chassisTcamSend = ctx.createGain();
+    chassisTcamSend.gain.setValueAtTime(1.1, now);
+    fxChassisBus.connect(chassisChaseSend).connect(chaseMaster);
+    fxChassisBus.connect(chassisTcamSend).connect(tcamMaster);
+
+    // Dry race-event SFX & UI buses
     const sfxBus = ctx.createGain();
     sfxBus.gain.setValueAtTime(this.settings.sfx, now);
     sfxBus.connect(masterDuck);
@@ -334,7 +436,13 @@ export class AudioEngine {
     this.masterDuck = masterDuck;
     this.pauseFilter = pauseFilter;
     this.masterGain = masterGain;
-    this.engineBus = engineBus;
+    this.chaseMaster = chaseMaster;
+    this.tcamMaster = tcamMaster;
+    this.engineChaseBus = engineChaseBus;
+    this.engineTcamBus = engineTcamBus;
+    this.fxChaseBus = fxChaseBus;
+    this.fxTcamBus = fxTcamBus;
+    this.fxChassisBus = fxChassisBus;
     this.sfxBus = sfxBus;
     this.uiBus = uiBus;
     this.eventVoice = new EventVoice(ctx, sfxBus, uiBus);
@@ -347,18 +455,72 @@ export class AudioEngine {
     return ctx;
   }
 
-  private buildEngineVoice(carId: CarId, onboard: boolean): void {
-    if (!this.ctx || !this.engineBus) return;
-    this.disposeEngineVoice();
+  private buildRaceVoices(carId: CarId, onboard: boolean): void {
+    if (
+      !this.ctx ||
+      !this.engineChaseBus ||
+      !this.engineTcamBus ||
+      !this.fxChaseBus ||
+      !this.fxTcamBus ||
+      !this.fxChassisBus ||
+      !this.sfxBus
+    ) {
+      return;
+    }
+    this.disposeRaceVoices();
     const spec = ENGINE_SPECS[carId] ?? ENGINE_SPECS.formula;
-    this.engineBus.gain.setTargetAtTime(this.settings.engine, this.ctx.currentTime, 0.04);
-    this.engineVoice = new EngineVoice(this.ctx, spec, this.engineBus, onboard);
+    this.applyContinuousDuck(1, 0.04);
+    this.applyPerspective(onboard, true);
+
+    this.engineVoice = new EngineVoice(this.ctx, spec, {
+      chase: this.engineChaseBus,
+      tcam: this.engineTcamBus,
+    });
+    this.surfaceVoice = new SurfaceVoice(this.ctx, {
+      chase: this.fxChaseBus,
+      tcam: this.fxTcamBus,
+      chassis: this.fxChassisBus,
+    });
+    this.aeroVoice = new AeroVoice(this.ctx, {
+      chase: this.fxChaseBus,
+      tcam: this.fxTcamBus,
+      chassis: this.fxChassisBus,
+      sfx: this.sfxBus,
+    });
   }
 
-  private disposeEngineVoice(): void {
-    if (!this.engineVoice) return;
-    this.engineVoice.dispose();
+  private disposeRaceVoices(): void {
+    this.engineVoice?.dispose();
+    this.surfaceVoice?.dispose();
+    this.aeroVoice?.dispose();
     this.engineVoice = null;
+    this.surfaceVoice = null;
+    this.aeroVoice = null;
+  }
+
+  private applyPerspective(onboard: boolean, immediate: boolean): void {
+    if (!this.ctx || !this.chaseMaster || !this.tcamMaster) return;
+    const dur = immediate ? 0 : CAMERA_CROSSFADE_SEC;
+    this.rampGainLinear(this.chaseMaster, onboard ? 0 : 1, dur);
+    this.rampGainLinear(this.tcamMaster, onboard ? 1 : 0, dur);
+  }
+
+  private rampGainLinear(node: GainNode, target: number, duration: number): void {
+    if (!this.ctx) return;
+    const param = node.gain;
+    const now = this.ctx.currentTime;
+    if (duration <= 0) {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(target, now);
+      return;
+    }
+    if (typeof param.cancelAndHoldAtTime === "function") {
+      param.cancelAndHoldAtTime(now);
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+    }
+    param.linearRampToValueAtTime(target, now + duration);
   }
 
   private applyBusVolumes(tau: number): void {
@@ -367,7 +529,11 @@ export class AudioEngine {
     const masterTarget = this.settings.muted ? 0 : this.settings.master;
     this.masterGain?.gain.setTargetAtTime(masterTarget, now, tau);
     if (this.lifecycle.isAudible) {
-      this.engineBus?.gain.setTargetAtTime(this.settings.engine, now, tau);
+      this.engineChaseBus?.gain.setTargetAtTime(this.settings.engine, now, tau);
+      this.engineTcamBus?.gain.setTargetAtTime(this.settings.engine, now, tau);
+      this.fxChaseBus?.gain.setTargetAtTime(this.settings.sfx, now, tau);
+      this.fxTcamBus?.gain.setTargetAtTime(this.settings.sfx, now, tau);
+      this.fxChassisBus?.gain.setTargetAtTime(this.settings.sfx, now, tau);
     }
     this.sfxBus?.gain.setTargetAtTime(this.settings.sfx, now, tau);
     this.uiBus?.gain.setTargetAtTime(this.settings.ui, now, tau);
@@ -378,9 +544,16 @@ export class AudioEngine {
     this.masterDuck.gain.setTargetAtTime(level, this.ctx.currentTime, tau);
   }
 
-  private applyEngineDuck(level: number, tau: number): void {
-    if (!this.ctx || !this.engineBus) return;
-    this.engineBus.gain.setTargetAtTime(level, this.ctx.currentTime, tau);
+  private applyContinuousDuck(scale: number, tau: number): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const eng = Math.max(0.0001, this.settings.engine * scale);
+    const fx = Math.max(0.0001, this.settings.sfx * scale);
+    this.engineChaseBus?.gain.setTargetAtTime(eng, now, tau);
+    this.engineTcamBus?.gain.setTargetAtTime(eng, now, tau);
+    this.fxChaseBus?.gain.setTargetAtTime(fx, now, tau);
+    this.fxTcamBus?.gain.setTargetAtTime(fx, now, tau);
+    this.fxChassisBus?.gain.setTargetAtTime(fx, now, tau);
   }
 
   private scheduleSuspend(delayMs: number): void {
@@ -415,6 +588,38 @@ export class AudioEngine {
       }
     }
   };
+}
+
+function isLowPowerDevice(): boolean {
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const cores = typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number"
+    ? navigator.hardwareConcurrency
+    : 8;
+  return coarse || cores <= 4;
+}
+
+/** Synthesizes a 0.65 s stereo open-asphalt early reflection impulse response. */
+function createAsphaltReflectionIR(ctx: AudioContext): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const length = Math.round(rate * 0.65);
+  const preDelay = Math.round(rate * 0.012);
+  const buffer = ctx.createBuffer(2, length, rate);
+  let state = 0x3c6ef372;
+  const next = (): number => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return (state / 4294967296) * 2 - 1;
+  };
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = buffer.getChannelData(ch);
+    let lp = 0;
+    for (let i = preDelay; i < length; i += 1) {
+      const t = (i - preDelay) / rate;
+      const env = Math.exp(-5.5 * t);
+      lp += 0.35 * (next() - lp);
+      data[i] = lp * env * 0.55;
+    }
+  }
+  return buffer;
 }
 
 let singleton: AudioEngine | null = null;
