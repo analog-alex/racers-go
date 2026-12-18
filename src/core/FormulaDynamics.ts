@@ -7,7 +7,8 @@ export interface FormulaDynamicsInput {
   dt: number;
   drive: number;
   steering: number;
-  braking: boolean;
+  /** Normalized pedal travel. Boolean commands request zero or full braking. */
+  braking: number | boolean;
   offroad: boolean;
   topSpeed: number;
   started?: boolean;
@@ -26,6 +27,7 @@ export interface FormulaDynamicsResult {
 export interface VehicleFrame extends FormulaDynamicsResult {
   steeringAngle: number;
   braking: boolean;
+  brakePressure: number;
   lockup: number;
   spin: number;
   wheels: readonly Wheel[];
@@ -50,7 +52,7 @@ export class FormulaDynamics {
     this.drivetrain = new Drivetrain(spec);
     this.result = {
       heading: 0, speed: 0, aeroLoad: 0, longitudinalG: 0, lateralG: 0, slipAngle: 0,
-      steeringAngle: 0, braking: false, lockup: 0, spin: 0,
+      steeringAngle: 0, braking: false, brakePressure: 0, lockup: 0, spin: 0,
       wheels: this.wheels, drivetrain: this.drivetrain.frame,
     };
   }
@@ -103,8 +105,10 @@ export class FormulaDynamics {
     let lateral = this.velocity.dot(this.right);
 
     const started = input.started ?? true;
-    const braking = started && (input.braking || (input.drive < 0 && initial > 0.001)
-      || (input.drive > 0 && initial < -0.001));
+    const reversingDirection = (input.drive < 0 && initial > 0.001) || (input.drive > 0 && initial < -0.001);
+    const pressure = started ? MathUtils.clamp(Math.max(Number(input.braking),
+      reversingDirection ? Math.abs(input.drive) : 0), 0, 1) : 0;
+    const braking = pressure > 0;
     // S/Down requests reverse only after stopping. W and Space may overlap.
     const drive = braking && (input.drive < 0 || initial < -0.001) ? 0 : input.drive;
     const left = wheels[2], right = wheels[3];
@@ -116,7 +120,7 @@ export class FormulaDynamics {
     const downforce = 10000 * aeroLoad;
     const frontLoad = MathUtils.clamp(weight * 0.45 + downforce * 0.47
       - mass * this.acceleration * 0.25 / wheelbase, 0, weight + downforce);
-    const brakeTorque = braking ? 13500 : 0;
+    const brakeTorque = 13500 * pressure;
     const bias = MathUtils.clamp(this.brakeBias, 0, 1);
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
@@ -163,6 +167,7 @@ export class FormulaDynamics {
     result.slipAngle = Math.atan2(lateral, Math.max(0.1, Math.abs(longitudinal)));
     result.steeringAngle = steeringAngle;
     result.braking = braking;
+    result.brakePressure = pressure;
     return result;
   }
 

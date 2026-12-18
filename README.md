@@ -21,15 +21,21 @@ Each stage has split gates, progress tracking, a minimap, a countdown, failure r
 
 ## Controls
 
-| Action | Both circuits |
-| --- | --- |
-| Accelerate | `W` / `↑` |
-| Steer | `A` / `←`, `D` / `→` |
-| Brake in either direction | `Space` |
-| Brake, then reverse when stopped | `S` / `↓` |
-| Switch chase / T-cam | `C` |
-| Reset stage | `R` |
-| Pause / resume | `Esc` |
+Open **Settings** from the main menu or briefing, or **Control settings** while paused. Choose Keyboard or Controller and test the pedals and steering under **Live input**. Changes apply immediately and are saved in this browser.
+
+| Action | Keyboard | Standard controller |
+| --- | --- | --- |
+| Accelerate | `W` / `↑` | RT / R2 |
+| Steer | `A` / `←`, `D` / `→` | Left stick |
+| Brake in either direction | `Space` | LT / L2 |
+| Brake to a stop, then reverse | `S` / `↓` | Hold B / ○ and squeeze RT / R2 |
+| Switch chase / T-cam | `C` | Y / △ |
+| Pause / resume | `Esc` | Menu / Options |
+| Navigate menus | Tab, Enter | D-pad, A / × |
+
+Keyboard throttle and brake pressure build as you hold a key. The defaults are 300 ms to full throttle and 600 ms to full braking. Release to lift off. A brief brake tap gives lighter pressure, while holding the key can lock the wheels.
+
+Controller triggers apply independent pressure. The default 10% steering dead zone can be adjusted to prevent drift. If the controller is missing, press a button to let the browser detect it. The game expects a standard Gamepad API mapping. Disconnecting during a lap pauses the game so you can reconnect or switch to keyboard. The `R` restart and `M` mute shortcuts remain available in either mode.
 
 Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
 
