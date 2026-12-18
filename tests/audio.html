@@ -44,6 +44,7 @@
       <label><span>Lateral G</span><input id="latg" type="range" min="-5" max="5" step="0.1" value="0" /><output id="latg-v">0</output></label>
       <label><span>Slip Angle (rad)</span><input id="slip" type="range" min="-0.3" max="0.3" step="0.005" value="0" /><output id="slip-v">0</output></label>
       <label><span>Track Side (m)</span><input id="side" type="range" min="0" max="24" step="0.1" value="0" /><output id="side-v">0</output></label>
+      <label><span>Lap Progress</span><input id="progress" type="range" min="0" max="1" step="0.01" value="0" /><output id="progress-v">0%</output></label>
       <pre id="telemetry">Stopped.</pre>
     </div>
 
@@ -56,6 +57,7 @@
         <button id="cue-finish" type="button">Finish Sting</button>
         <button id="cue-fail" type="button">Fail Sting</button>
         <button id="cue-crossover" type="button">Suzuka Underpass Pass</button>
+        <button id="cue-crowd" type="button">Grandstand Cheer</button>
       </div>
     </div>
   </main>
@@ -136,6 +138,7 @@
     $("cue-finish").addEventListener("click", () => { audio.unlock(); audio.finish(false, false); });
     $("cue-fail").addEventListener("click", () => { audio.unlock(); audio.fail(); });
     $("cue-crossover").addEventListener("click", () => { audio.unlock(); crossoverTimer = 1.6; });
+    $("cue-crowd").addEventListener("click", () => { audio.unlock(); audio.playCrowdCheer(1.1, 5.4); });
 
     let last = performance.now();
     function tick(now) {
@@ -151,6 +154,7 @@
       const lateralG = Number($("latg").value);
       const slipAngle = Number($("slip").value);
       const side = Number($("side").value);
+      const progress = Number($("progress").value);
 
       $("speed-v").textContent = `${speed.toFixed(1)} (${Math.round(speed * 3.6)} km/h)`;
       $("throttle-v").textContent = throttle.toFixed(2);
@@ -158,6 +162,7 @@
       $("latg-v").textContent = lateralG.toFixed(1);
       $("slip-v").textContent = slipAngle.toFixed(3);
       $("side-v").textContent = side.toFixed(1);
+      $("progress-v").textContent = `${Math.round(progress * 100)}%`;
 
       const aeroLoad = Math.min(1, (speed / 94) ** 2);
       const longitudinalG = braking ? -(21 + 28 * aeroLoad) / 9.81 : throttle * 1.1;
@@ -179,13 +184,15 @@
         carZ: crossoverTimer > 0 ? 6 : 0,
         speed,
         topSpeed: 94,
+        progress,
+        raceStarted: true,
       });
 
       audio.update(dFrame, sFrame, aFrame, ambFrame, speed, braking, dt);
       $("telemetry").textContent =
         `Gear ${dFrame.gearLabel} | ${Math.round(dFrame.rpm)} RPM | Load ${dFrame.load.toFixed(2)} | ` +
         `Kerb ${sFrame.kerbCoverage.toFixed(2)} (${sFrame.stripeHz.toFixed(1)} Hz) | ` +
-        `Squeal ${sFrame.squealGain.toFixed(3)} | DRS ${aFrame.drsArmed ? "ARMED" : "OFF"} | ` +
+        `Crowd ${ambFrame.crowdBedGain.toFixed(2)} | DRS ${aFrame.drsArmed ? "ARMED" : "OFF"} | ` +
         `Crossover ${ambFrame.inCrossover ? (ambFrame.underDeck ? "UNDER" : "OVER") : "OUT"}`;
     }
     requestAnimationFrame(tick);

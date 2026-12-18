@@ -71,6 +71,8 @@ export class Game {
     carZ: 0,
     speed: 0,
     topSpeed: 94,
+    progress: 0,
+    raceStarted: false,
   };
   private readonly surfaceInput: SurfaceInput = {
     speed: 0,
@@ -453,6 +455,8 @@ export class Game {
     ambIn.carZ = this.car.root.position.z;
     ambIn.speed = this.speed;
     ambIn.topSpeed = this.topSpeed;
+    ambIn.progress = progress;
+    ambIn.raceStarted = this.raceStarted;
     const ambienceFrame = this.ambienceState.update(ambIn);
 
     this.audio.update(

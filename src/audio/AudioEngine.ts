@@ -5,6 +5,7 @@ import { AeroVoice } from "./AeroVoice";
 import type { AmbienceFrame } from "./ambience";
 import { AmbienceVoice } from "./AmbienceVoice";
 import { loadAudioSettings, saveAudioSettings, type AudioSettings } from "./AudioSettings";
+import { CrowdVoice, preloadCrowdBuffers } from "./CrowdVoice";
 import type { DrivetrainFrame } from "./Drivetrain";
 import { EngineVoice } from "./EngineVoice";
 import { EventVoice } from "./EventVoice";
@@ -53,6 +54,7 @@ export class AudioEngine {
   private surfaceVoice: SurfaceVoice | null = null;
   private aeroVoice: AeroVoice | null = null;
   private ambienceVoice: AmbienceVoice | null = null;
+  private crowdVoice: CrowdVoice | null = null;
   private eventVoice: EventVoice | null = null;
 
   private activeCarId: CarId | null = null;
@@ -186,6 +188,7 @@ export class AudioEngine {
     this.surfaceVoice?.update(surface, dt);
     this.aeroVoice?.update(aero);
     this.ambienceVoice?.update(ambience, absSpeed);
+    this.crowdVoice?.update(ambience);
   }
 
   /**
@@ -239,16 +242,19 @@ export class AudioEngine {
     const surface = this.surfaceVoice;
     const aero = this.aeroVoice;
     const ambience = this.ambienceVoice;
+    const crowd = this.crowdVoice;
     this.engineVoice = null;
     this.surfaceVoice = null;
     this.aeroVoice = null;
     this.ambienceVoice = null;
-    if (engine || surface || aero || ambience) {
+    this.crowdVoice = null;
+    if (engine || surface || aero || ambience || crowd) {
       globalThis.setTimeout(() => {
         engine?.dispose();
         surface?.dispose();
         aero?.dispose();
         ambience?.dispose();
+        crowd?.dispose();
       }, 450);
     }
   }
@@ -260,6 +266,7 @@ export class AudioEngine {
 
   lightsOut(): void {
     this.eventVoice?.lightsOut();
+    this.crowdVoice?.cheer(0.65, 2.6);
   }
 
   launch(): void {
@@ -276,6 +283,36 @@ export class AudioEngine {
 
   finish(isBest: boolean, isFirstRun: boolean): void {
     this.eventVoice?.finish(isBest, isFirstRun);
+    this.playCrowdCheer(isBest ? (isFirstRun ? 0.95 : 1.2) : 0.8, 5.4);
+  }
+
+  playCrowdCheer(intensity = 1.0, maxDurationSec = 5.4): void {
+    if (this.crowdVoice) {
+      this.crowdVoice.cheer(intensity, maxDurationSec);
+      return;
+    }
+    if (!this.ctx || !this.sfxBus) return;
+    const ctx = this.ctx;
+    const sfxBus = this.sfxBus;
+    void preloadCrowdBuffers(ctx).then((buffers) => {
+      if (!buffers.cheer || this.ctx !== ctx) return;
+      const now = ctx.currentTime + 0.01;
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.cheer;
+      const gain = ctx.createGain();
+      const dur = Math.min(buffers.cheer.duration, Math.max(0.8, maxDurationSec));
+      const peak = 0.42 * clamp(intensity, 0.1, 1.4);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.16);
+      gain.gain.setValueAtTime(peak, now + Math.max(0.25, dur - 0.9));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(gain).connect(sfxBus);
+      src.onended = () => {
+        src.disconnect();
+        gain.disconnect();
+      };
+      src.start(now, 0, dur + 0.02);
+    });
   }
 
   offCoursePulse(urgency: number): void {
@@ -483,6 +520,8 @@ export class AudioEngine {
     this.sfxBus = sfxBus;
     this.uiBus = uiBus;
     this.eventVoice = new EventVoice(ctx, sfxBus, uiBus);
+    // Warm up the CC0 start/finish grandstand crowd buffers in the background.
+    void preloadCrowdBuffers(ctx);
 
     if (!this.visibilityBound && typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -532,6 +571,11 @@ export class AudioEngine {
       this.chaseSend,
       isLowPowerDevice(),
     );
+    this.crowdVoice = new CrowdVoice(this.ctx, {
+      chase: this.fxChaseBus,
+      tcam: this.fxTcamBus,
+      sfx: this.sfxBus,
+    });
   }
 
   private disposeRaceVoices(): void {
@@ -539,10 +583,12 @@ export class AudioEngine {
     this.surfaceVoice?.dispose();
     this.aeroVoice?.dispose();
     this.ambienceVoice?.dispose();
+    this.crowdVoice?.dispose();
     this.engineVoice = null;
     this.surfaceVoice = null;
     this.aeroVoice = null;
     this.ambienceVoice = null;
+    this.crowdVoice = null;
   }
 
   private applyPerspective(onboard: boolean, immediate: boolean): void {

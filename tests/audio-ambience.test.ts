@@ -31,17 +31,24 @@ test("AmbienceState detects overpass vs underpass crossover echoes and self-duck
   const zone = { centerX: 100, centerZ: 0, radius: 30, deckMaxY: 7.4, axisX: 1, axisZ: 0 };
   const state = new AmbienceState(zone);
 
-  const openSlow = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 20, topSpeed: 94 }) };
+  const openSlow = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 20, topSpeed: 94, progress: 0.5, raceStarted: true }) };
   expect(openSlow.inCrossover).toBe(false);
   expect(openSlow.reverbSend).toBe(0);
   expect(openSlow.speedDuck).toBeCloseTo(1, 3);
+  expect(openSlow.crowdBedGain).toBeCloseTo(0.06, 3);
 
   // High speed self-ducks ambience by ~6 dB.
-  const openFast = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 92, topSpeed: 94 }) };
+  const openFast = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 92, topSpeed: 94, progress: 0.5, raceStarted: true }) };
   expect(openFast.speedDuck).toBeLessThan(0.55);
 
+  // Start grid and finish straight have strong grandstand crowd presence.
+  const onGrid = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 0, topSpeed: 94, progress: 0, raceStarted: false }) };
+  const finishStraight = { ...state.update({ carX: 0, carY: 0, carZ: 0, speed: 88, topSpeed: 94, progress: 0.97, raceStarted: true }) };
+  expect(onGrid.crowdBedGain).toBeGreaterThan(0.8);
+  expect(finishStraight.crowdBedGain).toBeGreaterThan(0.85);
+
   // Entering underneath the elevated deck triggers entry edge, stronger reverb, and lower occlusion LP.
-  const under = { ...state.update({ carX: 102, carY: 0.4, carZ: 8, speed: 70, topSpeed: 94 }) };
+  const under = { ...state.update({ carX: 102, carY: 0.4, carZ: 8, speed: 70, topSpeed: 94, progress: 0.5, raceStarted: true }) };
   expect(under.inCrossover).toBe(true);
   expect(under.underDeck).toBe(true);
   expect(under.justEnteredCrossover).toBe(true);
@@ -50,14 +57,14 @@ test("AmbienceState detects overpass vs underpass crossover echoes and self-duck
   expect(under.crossoverPan).toBeGreaterThan(0);
 
   // Driving over the top deck has moderate reverb and stays inside without re-triggering entry.
-  const over = { ...state.update({ carX: 102, carY: 7.0, carZ: -5, speed: 70, topSpeed: 94 }) };
+  const over = { ...state.update({ carX: 102, carY: 7.0, carZ: -5, speed: 70, topSpeed: 94, progress: 0.5, raceStarted: true }) };
   expect(over.inCrossover).toBe(true);
   expect(over.underDeck).toBe(false);
   expect(over.justEnteredCrossover).toBe(false);
   expect(over.reverbSend).toBeCloseTo(0.45, 4);
 
   // Exiting well outside radius fires exit edge and restores open air.
-  const exited = { ...state.update({ carX: 200, carY: 0, carZ: 0, speed: 70, topSpeed: 94 }) };
+  const exited = { ...state.update({ carX: 200, carY: 0, carZ: 0, speed: 70, topSpeed: 94, progress: 0.5, raceStarted: true }) };
   expect(exited.inCrossover).toBe(false);
   expect(exited.justExitedCrossover).toBe(true);
   expect(exited.occlusionLpHz).toBe(8000);

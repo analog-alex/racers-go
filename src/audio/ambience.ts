@@ -80,6 +80,8 @@ export interface AmbienceInput {
   carZ: number;
   speed: number;
   topSpeed: number;
+  progress: number;
+  raceStarted: boolean;
 }
 
 export interface AmbienceFrame {
@@ -95,6 +97,8 @@ export interface AmbienceFrame {
   occlusionLpHz: number;
   /** Speed-based self-ducking (ducks ~6 dB above 60% topSpeed) */
   speedDuck: number;
+  /** Start/finish grandstand crowd proximity level (0..1) */
+  crowdBedGain: number;
 }
 
 /**
@@ -111,6 +115,7 @@ export class AmbienceState {
     reverbSend: 0,
     occlusionLpHz: 8000,
     speedDuck: 1,
+    crowdBedGain: 0.85,
   };
 
   private inside = false;
@@ -128,15 +133,30 @@ export class AmbienceState {
     f.reverbSend = 0;
     f.occlusionLpHz = 8000;
     f.speedDuck = 1;
+    f.crowdBedGain = 0.85;
   }
 
   update(input: AmbienceInput): AmbienceFrame {
     const v = Math.abs(Number.isFinite(input.speed) ? input.speed : 0);
     const top = Math.max(1, input.topSpeed);
     const speedRatio = clamp(v / top, 0, 1);
+    const progress = clamp(input.progress, 0, 1);
 
     // Self-duck ambience by ~6 dB above 60% top speed so engine & aero stay clean.
     const speedDuck = lerp(1, 0.5, smoothstep(speedRatio, 0.55, 0.92));
+
+    // Start/finish straight grandstand crowd proximity:
+    // strong on the grid & start straight, fading into the lap, rising again
+    // into the final pit/finish grandstands.
+    let crowdBedGain: number;
+    if (!input.raceStarted) {
+      crowdBedGain = 0.85;
+    } else {
+      const startProximity = 1 - smoothstep(progress, 0.02, 0.11);
+      const finishProximity = smoothstep(progress, 0.87, 0.985);
+      const proximity = Math.max(startProximity * 0.85, finishProximity * 0.98);
+      crowdBedGain = lerp(0.06, 1.0, proximity);
+    }
 
     let inCrossover = false;
     let underDeck = false;
@@ -174,6 +194,7 @@ export class AmbienceState {
     f.reverbSend = reverbSend;
     f.occlusionLpHz = occlusionLpHz;
     f.speedDuck = speedDuck;
+    f.crowdBedGain = crowdBedGain;
     return f;
   }
 }
