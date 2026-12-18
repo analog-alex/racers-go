@@ -98,6 +98,7 @@ const showScreen = (screen: HTMLElement): void => {
   if (screen === carScreen) {
     ensurePreviews();
     if (document.visibilityState !== "hidden") for (const preview of previewInstances) preview.start();
+    audio.garagePreview();
   } else {
     stopPreviews();
   }
@@ -231,26 +232,46 @@ globalThis.addEventListener("keydown", (event) => {
 startButton.addEventListener("click", () => {
   if (!game) return;
   audio.unlock();
-  audio.uiSelect();
+  audio.uiLaunch();
   startScreen.classList.add("leaving");
   globalThis.setTimeout(() => startScreen.classList.remove("visible", "leaving"), 650);
   game.start();
 });
 
 circuitMenuButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiBack();
   openCircuitSelection();
 });
-circuitMainMenuButton.addEventListener("click", () => openMainMenu());
-carCircuitButton.addEventListener("click", () => openCircuitSelection());
+circuitMainMenuButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiBack();
+  openMainMenu();
+});
+carCircuitButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiBack();
+  openCircuitSelection();
+});
 briefingCarButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiBack();
   openCarSelection();
 });
 
 resumeButton.addEventListener("click", () => game?.resume());
 restartButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiReset();
   if (selectedCircuit && selectedCar) location.assign(`${location.pathname}?car=${selectedCar.id}&circuit=${selectedCircuit.id}`);
 });
-mainMenuButton.addEventListener("click", () => location.assign(location.pathname));
+mainMenuButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiBack();
+  location.assign(location.pathname);
+});
 failureRestartButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiReset();
   if (selectedCircuit && selectedCar) location.assign(`${location.pathname}?car=${selectedCar.id}&circuit=${selectedCircuit.id}`);
 });

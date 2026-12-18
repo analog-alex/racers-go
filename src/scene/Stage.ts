@@ -15,6 +15,7 @@ import {
   Vector3,
 } from "three";
 import type { CircuitDefinition } from "../core/Circuit";
+import { buildCrossoverZone, type CrossoverZone } from "../audio/ambience";
 import { buildTrackSurface, type TrackSurface } from "../audio/surfaces";
 import { buildVenue } from "./Venue";
 import { createSilverstoneMaterials, type SilverstoneMaterials } from "./SilverstoneMaterials";
@@ -143,6 +144,7 @@ export class Stage {
   readonly bridgeRange: readonly [number, number] | null;
   readonly kerbRuns: ReadonlyArray<readonly [number, number, -1 | 1]>;
   readonly surface: TrackSurface;
+  readonly crossover: CrossoverZone | null;
   readonly uniformSpacing: boolean;
   private readonly renderSamples: Vector3[];
   private readonly renderNormals: Vector3[];
@@ -239,6 +241,7 @@ export class Stage {
       this.roadWidth,
       japan,
     );
+    this.crossover = buildCrossoverZone(this.samples, this.bridgeRange);
     this.silverstoneMaterials = createSilverstoneMaterials(japan);
     this.samples.forEach((_, index) => {
       const u = index / (this.samples.length - 1);

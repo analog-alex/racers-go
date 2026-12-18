@@ -24,6 +24,7 @@ import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
 import { AeroState, type AeroInput } from "../audio/aero";
+import { AmbienceState, type AmbienceInput } from "../audio/ambience";
 import { getAudioEngine } from "../audio/AudioEngine";
 import { Drivetrain } from "../audio/Drivetrain";
 import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
@@ -63,6 +64,14 @@ export class Game {
   private readonly drivetrain: Drivetrain;
   private readonly surfaceState: SurfaceState;
   private readonly aeroState: AeroState;
+  private readonly ambienceState: AmbienceState;
+  private readonly ambienceInput: AmbienceInput = {
+    carX: 0,
+    carY: 0,
+    carZ: 0,
+    speed: 0,
+    topSpeed: 94,
+  };
   private readonly surfaceInput: SurfaceInput = {
     speed: 0,
     topSpeed: 94,
@@ -156,6 +165,7 @@ export class Game {
     const reducedMotion =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.aeroState = new AeroState(reducedMotion);
+    this.ambienceState = new AmbienceState(this.stage.crossover);
     this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
@@ -274,10 +284,11 @@ export class Game {
     this.drivetrain.reset();
     this.surfaceState.reset();
     this.aeroState.reset();
+    this.ambienceState.reset();
     this.startLights.reset();
     this.offCourseDirector.reset();
     this.audio.unlock();
-    this.audio.attachRace(this.carId, this.onboardSelected);
+    this.audio.attachRace(this.carId, this.stage.id, this.onboardSelected);
     this.applyCamera();
     this.hud.show();
     this.clock.start();
@@ -436,10 +447,19 @@ export class Game {
     aIn.dt = dt;
     const aeroFrame = this.aeroState.update(aIn);
 
+    const ambIn = this.ambienceInput;
+    ambIn.carX = this.car.root.position.x;
+    ambIn.carY = this.car.root.position.y;
+    ambIn.carZ = this.car.root.position.z;
+    ambIn.speed = this.speed;
+    ambIn.topSpeed = this.topSpeed;
+    const ambienceFrame = this.ambienceState.update(ambIn);
+
     this.audio.update(
       drivetrainFrame,
       surfaceFrame,
       aeroFrame,
+      ambienceFrame,
       Math.abs(this.speed),
       this.dynamicsInput.braking,
       dt,

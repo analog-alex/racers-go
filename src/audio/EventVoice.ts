@@ -360,6 +360,104 @@ export class EventVoice {
     });
   }
 
+  /** Downward back/navigation switchgear click. */
+  uiBack(): void {
+    const now = this.ctx.currentTime + 0.003;
+    this.playTone({
+      bus: this.uiBus,
+      type: "sine",
+      startHz: 300,
+      endHz: 190,
+      peakGain: 0.09,
+      attack: 0.003,
+      duration: 0.075,
+      when: now,
+    });
+  }
+
+  /** Pneumatic jack-release cue for "Start stage". */
+  uiLaunch(): void {
+    const now = this.ctx.currentTime + 0.004;
+    this.playTone({
+      bus: this.uiBus,
+      type: "sine",
+      startHz: 92,
+      endHz: 48,
+      peakGain: 0.2,
+      attack: 0.005,
+      duration: 0.26,
+      when: now,
+    });
+    this.playNoiseBurst({
+      bus: this.uiBus,
+      filterType: "bandpass",
+      frequency: 1200,
+      q: 1.2,
+      peakGain: 0.12,
+      duration: 0.28,
+      when: now + 0.01,
+    });
+  }
+
+  /** Double-tick re-arm cue for stage reset / retry. */
+  uiReset(): void {
+    const now = this.ctx.currentTime + 0.003;
+    this.playTone({
+      bus: this.uiBus,
+      type: "sine",
+      startHz: 340,
+      endHz: 210,
+      peakGain: 0.1,
+      attack: 0.003,
+      duration: 0.12,
+      when: now,
+    });
+    this.playNoiseBurst({
+      bus: this.uiBus,
+      filterType: "bandpass",
+      frequency: 2400,
+      q: 3,
+      peakGain: 0.06,
+      duration: 0.014,
+      when: now,
+    });
+    this.playNoiseBurst({
+      bus: this.uiBus,
+      filterType: "bandpass",
+      frequency: 2800,
+      q: 3,
+      peakGain: 0.06,
+      duration: 0.014,
+      when: now + 0.032,
+    });
+  }
+
+  /** Subtle garage preview room-tone entry cue when opening car selection. */
+  garagePreview(): void {
+    const now = this.ctx.currentTime + 0.005;
+    this.playTone({
+      bus: this.uiBus,
+      type: "sine",
+      startHz: 58,
+      endHz: 55,
+      peakGain: 0.075,
+      attack: 0.08,
+      duration: 0.42,
+      when: now,
+    });
+    this.playTone({
+      bus: this.uiBus,
+      type: "triangle",
+      startHz: 520,
+      endHz: 620,
+      peakGain: 0.045,
+      attack: 0.005,
+      duration: 0.08,
+      when: now + 0.02,
+      highpassHz: 400,
+    });
+  }
+
   private playTone(opts: {
     bus: AudioNode;
     type: OscillatorType;

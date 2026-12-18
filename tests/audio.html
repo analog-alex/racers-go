@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Racers Go — Audio Audition Harness</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    body { margin: 0; padding: 24px; background: #07111d; color: #e8f1f5; }
+    main { max-width: 820px; margin: 0 auto; display: grid; gap: 18px; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: .08em; text-transform: uppercase; color: #61e5e8; }
+    .card { padding: 16px; border: 1px solid rgba(97,229,232,.25); background: rgba(16,26,37,.85); display: grid; gap: 12px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button, select { padding: 8px 12px; border: 1px solid #61e5e8; background: #0c1d2e; color: #fff; cursor: pointer; font: inherit; }
+    button.active { background: #61e5e8; color: #07111d; font-weight: 700; }
+    label { display: grid; grid-template-columns: 150px 1fr 76px; gap: 10px; align-items: center; font-size: 12px; }
+    input[type="range"] { width: 100%; accent-color: #61e5e8; }
+    pre { margin: 0; font-size: 12px; color: #9ecad4; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Racers Go — Procedural Audio Harness</h1>
+    <div class="card">
+      <div class="row">
+        <button id="toggle-run" type="button">Start Audio</button>
+        <select id="car-select">
+          <option value="formula">Retro Force (V6 Hybrid)</option>
+          <option value="retro-force">E-Modern (Classic V12)</option>
+          <option value="rosso-corsa">Rosso Corsa (V10 Soprano)</option>
+          <option value="silver-arc">Silver Arc (V6 + ERS)</option>
+          <option value="blue-shift">Blue Shift (V6 + Turbo)</option>
+        </select>
+        <select id="circuit-select">
+          <option value="silverstone">Silverstone</option>
+          <option value="suzuka">Suzuka GP</option>
+        </select>
+        <button id="camera-btn" type="button">View: Chase</button>
+        <button id="pause-btn" type="button">Pause: Off</button>
+      </div>
+      <label><span>Speed (m/s)</span><input id="speed" type="range" min="0" max="94" step="0.5" value="0" /><output id="speed-v">0</output></label>
+      <label><span>Throttle</span><input id="throttle" type="range" min="0" max="1" step="0.05" value="0" /><output id="throttle-v">0</output></label>
+      <label><span>Brake</span><input id="brake" type="range" min="0" max="1" step="1" value="0" /><output id="brake-v">0</output></label>
+      <label><span>Lateral G</span><input id="latg" type="range" min="-5" max="5" step="0.1" value="0" /><output id="latg-v">0</output></label>
+      <label><span>Slip Angle (rad)</span><input id="slip" type="range" min="-0.3" max="0.3" step="0.005" value="0" /><output id="slip-v">0</output></label>
+      <label><span>Track Side (m)</span><input id="side" type="range" min="0" max="24" step="0.1" value="0" /><output id="side-v">0</output></label>
+      <pre id="telemetry">Stopped.</pre>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button id="cue-lights" type="button">5-Light Start</button>
+        <button id="cue-split" type="button">Split Chime</button>
+        <button id="cue-sector" type="button">Sector Tick</button>
+        <button id="cue-record" type="button">Record! Fanfare</button>
+        <button id="cue-finish" type="button">Finish Sting</button>
+        <button id="cue-fail" type="button">Fail Sting</button>
+        <button id="cue-crossover" type="button">Suzuka Underpass Pass</button>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { getAudioEngine } from "/src/audio/AudioEngine.ts";
+    import { Drivetrain } from "/src/audio/Drivetrain.ts";
+    import { ENGINE_SPECS } from "/src/audio/params.ts";
+    import { buildTrackSurface, SurfaceState } from "/src/audio/surfaces.ts";
+    import { AeroState } from "/src/audio/aero.ts";
+    import { AmbienceState } from "/src/audio/ambience.ts";
+
+    const audio = getAudioEngine();
+    const $ = (id) => document.getElementById(id);
+
+    const segs = new Float32Array(20).fill(5);
+    const limits = Array.from({ length: 81 }, () => [32, 32]);
+    const trackSurface = buildTrackSurface(20, segs, limits, [[0, 19, 1]], 14, false);
+    const crossoverZone = { centerX: 100, centerZ: 0, radius: 40, deckMaxY: 7.4, axisX: 1, axisZ: 0 };
+
+    let running = false;
+    let onboard = false;
+    let paused = false;
+    let crossoverTimer = 0;
+    let elapsed = 0;
+    let splitNum = 1;
+    let drivetrain = new Drivetrain(ENGINE_SPECS.formula);
+    const surfaceState = new SurfaceState(trackSurface);
+    const aeroState = new AeroState(false);
+    const ambienceState = new AmbienceState(crossoverZone);
+
+    function rebuildVoice() {
+      const carId = $("car-select").value;
+      const circuitId = $("circuit-select").value;
+      drivetrain = new Drivetrain(ENGINE_SPECS[carId]);
+      if (running) {
+        audio.attachRace(carId, circuitId, onboard);
+      }
+    }
+
+    $("toggle-run").addEventListener("click", () => {
+      audio.unlock();
+      running = !running;
+      $("toggle-run").textContent = running ? "Stop Audio" : "Start Audio";
+      $("toggle-run").classList.toggle("active", running);
+      if (running) rebuildVoice();
+      else audio.detachRace();
+    });
+
+    $("car-select").addEventListener("change", rebuildVoice);
+    $("circuit-select").addEventListener("change", rebuildVoice);
+    $("camera-btn").addEventListener("click", () => {
+      audio.unlock();
+      onboard = !onboard;
+      $("camera-btn").textContent = `View: ${onboard ? "T-Cam" : "Chase"}`;
+      audio.setOnboard(onboard, true);
+    });
+    $("pause-btn").addEventListener("click", () => {
+      audio.unlock();
+      paused = !paused;
+      $("pause-btn").textContent = `Pause: ${paused ? "On" : "Off"}`;
+      audio.setPaused(paused);
+    });
+
+    $("cue-lights").addEventListener("click", () => {
+      audio.unlock();
+      for (let i = 0; i < 5; i++) setTimeout(() => audio.startLight(i), i * 570);
+      setTimeout(() => audio.lightsOut(), 3000);
+      setTimeout(() => audio.launch(), 3800);
+    });
+    $("cue-split").addEventListener("click", () => {
+      audio.unlock();
+      audio.split(splitNum);
+      splitNum = (splitNum % 4) + 1;
+    });
+    $("cue-sector").addEventListener("click", () => { audio.unlock(); audio.sector(); });
+    $("cue-record").addEventListener("click", () => { audio.unlock(); audio.finish(true, false); });
+    $("cue-finish").addEventListener("click", () => { audio.unlock(); audio.finish(false, false); });
+    $("cue-fail").addEventListener("click", () => { audio.unlock(); audio.fail(); });
+    $("cue-crossover").addEventListener("click", () => { audio.unlock(); crossoverTimer = 1.6; });
+
+    let last = performance.now();
+    function tick(now) {
+      requestAnimationFrame(tick);
+      const dt = Math.min(0.04, (now - last) / 1000);
+      last = now;
+      if (!running || paused) return;
+
+      elapsed += dt;
+      const speed = Number($("speed").value);
+      const throttle = Number($("throttle").value);
+      const braking = Number($("brake").value) > 0.5;
+      const lateralG = Number($("latg").value);
+      const slipAngle = Number($("slip").value);
+      const side = Number($("side").value);
+
+      $("speed-v").textContent = `${speed.toFixed(1)} (${Math.round(speed * 3.6)} km/h)`;
+      $("throttle-v").textContent = throttle.toFixed(2);
+      $("brake-v").textContent = braking ? "ON" : "OFF";
+      $("latg-v").textContent = lateralG.toFixed(1);
+      $("slip-v").textContent = slipAngle.toFixed(3);
+      $("side-v").textContent = side.toFixed(1);
+
+      const aeroLoad = Math.min(1, (speed / 94) ** 2);
+      const longitudinalG = braking ? -(21 + 28 * aeroLoad) / 9.81 : throttle * 1.1;
+      const offroad = side > 13.3;
+
+      const dFrame = drivetrain.update(speed, throttle, braking, true, dt);
+      const sFrame = surfaceState.update({
+        speed, topSpeed: 94, steering: 0, braking, aeroLoad, lateralG, longitudinalG,
+        slipAngle, index: 5, side, along: 0, dt,
+      });
+      const aFrame = aeroState.update({
+        speed, topSpeed: 94, aeroLoad, lateralG, longitudinalG, slipAngle,
+        drive: throttle, braking, offroad, raceStarted: true, elapsed, dt,
+      });
+      crossoverTimer = Math.max(0, crossoverTimer - dt);
+      const ambFrame = ambienceState.update({
+        carX: crossoverTimer > 0 ? 105 : 0,
+        carY: 0.4,
+        carZ: crossoverTimer > 0 ? 6 : 0,
+        speed,
+        topSpeed: 94,
+      });
+
+      audio.update(dFrame, sFrame, aFrame, ambFrame, speed, braking, dt);
+      $("telemetry").textContent =
+        `Gear ${dFrame.gearLabel} | ${Math.round(dFrame.rpm)} RPM | Load ${dFrame.load.toFixed(2)} | ` +
+        `Kerb ${sFrame.kerbCoverage.toFixed(2)} (${sFrame.stripeHz.toFixed(1)} Hz) | ` +
+        `Squeal ${sFrame.squealGain.toFixed(3)} | DRS ${aFrame.drsArmed ? "ARMED" : "OFF"} | ` +
+        `Crossover ${ambFrame.inCrossover ? (ambFrame.underDeck ? "UNDER" : "OVER") : "OUT"}`;
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
