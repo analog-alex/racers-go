@@ -2,8 +2,8 @@ import { test, expect } from "bun:test";
 import { CARS, displayGear, getCar } from "../src/core/Cars";
 import { FormulaDynamics } from "../src/core/FormulaDynamics";
 
-test("the garage offers both single-seaters and old links use the default car", () => {
-  expect(Object.keys(CARS)).toEqual(["formula", "retro-force"]);
+test("the garage offers five single-seaters and old links use the default car", () => {
+  expect(Object.keys(CARS)).toEqual(["formula", "retro-force", "rosso-corsa", "silver-arc", "blue-shift"]);
   for (const car of Object.values(CARS)) expect(getCar(car.id)).toBe(car);
   expect(getCar("model-y")).toBe(CARS.formula);
   expect(getCar(null)).toBe(CARS.formula);

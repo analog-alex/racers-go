@@ -1,108 +1,193 @@
-import { FramebufferTexture, LinearFilter, MathUtils, ShaderMaterial, WebGLRenderer } from "three";
+import {
+  DepthTexture,
+  MathUtils,
+  Matrix4,
+  PerspectiveCamera,
+  RGBFormat,
+  RGBAFormat,
+  Scene,
+  ShaderMaterial,
+  UnsignedByteType,
+  UnsignedInt101111Type,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+
+// A fixed shutter interval keeps the blur independent of the display refresh rate.
+const SHUTTER_SECONDS = 1 / 60;
+
+export class CameraMotion {
+  readonly toPreviousClip = new Matrix4();
+  private readonly previous = new Matrix4();
+  private ready = false;
+
+  reset(): void {
+    this.ready = false;
+  }
+
+  // The scene render has already updated the camera's world and view matrices.
+  update(camera: PerspectiveCamera, speedRatio: number, dt: number): number {
+    const moving = this.ready && dt > 0 && dt <= 0.1;
+    this.toPreviousClip.copy(this.previous).multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
+    this.previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.ready = true;
+    return moving ? MathUtils.smoothstep(speedRatio, 0.35, 0.8) * SHUTTER_SECONDS / dt : 0;
+  }
+}
 
 const fragmentShader = /* glsl */ `
   uniform sampler2D frame;
-  uniform float blurStrength;
-  uniform float lineStrength;
-  uniform float time;
-  uniform bool helmet;
+  uniform highp sampler2D sceneDepth;
+  uniform mat4 toPreviousClip;
+  uniform float shutter;
+  uniform float nearPlane;
+  uniform float farPlane;
+  uniform bool onboard;
   varying vec2 vUv;
 
-  float hash(float n) {
-    n = fract(n * 0.1031);
-    n *= n + 33.33;
-    return fract(n * (n + n));
+  float distanceAt(float depth) {
+    return nearPlane / mix(1.0, nearPlane / farPlane, depth);
   }
 
-  // One tapered stroke per angular sector. Stagger the launches and vary
-  // their lengths so the ring streams outwards without pulsing in unison.
-  float streaks(vec2 p, float radius) {
-    float sector = fract(atan(p.y, p.x) / 6.2831853 + time * 0.009) * 84.0;
-    float id = floor(sector);
-    float seed = hash(id + 17.0);
-    float age = fract(time * (1.25 + 0.65 * hash(id + 53.0)) + hash(id + 7.0));
-    float head = 0.52 + age * age * 1.44;
-    float span = (0.16 + 0.35 * seed) * (0.5 + 0.5 * lineStrength);
-    float along = (head - radius) / span;
-    float taper = smoothstep(0.0, 0.17, along) * (1.0 - smoothstep(0.17, 1.0, along));
-    float across = abs(fract(sector) - (0.18 + 0.64 * hash(id)));
-    float width = (0.026 + 0.035 * hash(id + 31.0)) * taper;
-    return taper * (1.0 - smoothstep(0.0, width + 0.012, across));
+  vec3 expose(vec3 sharp, float depth) {
+    vec2 p = vUv * 2.0 - 1.0;
+    // Only the outer 22% on either side. Fade out completely before the
+    // upper and lower eighths, including the four corners.
+    float mask = smoothstep(0.56, 0.98, abs(p.x)) * (1.0 - smoothstep(0.42, 0.75, abs(p.y)));
+    if (shutter == 0.0 || mask == 0.0) return sharp;
+
+    float z = distanceAt(depth);
+    // The onboard assembly and front wheels move with the camera.
+    if (onboard) mask *= smoothstep(3.1, 4.0, z);
+
+    // Previous clip coordinates relative to the current W. Differentiating
+    // X/W at the current position avoids shortening the trail at low FPS.
+    vec4 prev = toPreviousClip * vec4(p, depth * 2.0 - 1.0, 1.0);
+    float travel = abs(prev.x - p.x * prev.w) * 0.5 * shutter;
+    float width = float(textureSize(frame, 0).x);
+    float limit = min(0.065, 112.0 / width);
+    float span = mask * travel * inversesqrt(1.0 + travel * travel / (limit * limit));
+    float pixels = span * width;
+    if (pixels < 0.5) return sharp;
+
+    // Centred shutter with soft ends. Stratify long trails using a stable
+    // pixel phase so repeating fence posts don't form a row of ghosts.
+    int count = int(clamp(ceil(pixels * 0.8), 4.0, 40.0));
+    float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+    float phase = 0.5 + (noise - 0.5) * smoothstep(1.0, 2.0, pixels / float(count));
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < count; ++i) {
+      float t = (float(i) + phase) / float(count) - 0.5;
+      vec2 uv = vUv + vec2(t * span, 0.0);
+      if (uv.x < 0.0 || uv.x > 1.0) continue;
+      float sampleZ = distanceAt(texture2D(sceneDepth, uv).r);
+      // Reject unrelated surfaces, especially cockpit silhouettes against the road.
+      float separation = abs(sampleZ - z) / max(sampleZ, z);
+      float weight = (1.0 - smoothstep(0.12, 0.4, separation)) * (1.0 - smoothstep(0.3, 0.5, abs(t)));
+      sum += texture2D(frame, uv).rgb * weight;
+      total += weight;
+    }
+    if (total < 0.001) return sharp;
+    return mix(sharp, sum / total, smoothstep(0.5, 2.0, pixels));
   }
 
   void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float radius = length(p);
-    float edge = smoothstep(0.54, 1.04, radius);
-    // Keep the T-cam halo and mirrors clear below the road.
-    if (helmet) edge *= smoothstep(-0.06, 0.22, p.y);
-
-    vec3 color = texture2D(frame, vUv).rgb;
-    if (edge > 0.0) {
-      // Sample back toward the focus. Offset the taps within each pixel's
-      // blur trail to avoid repeated silhouettes along high-contrast fences.
-      float amount = blurStrength * edge;
-      const int samples = 12;
-      vec2 stepUV = p * (0.048 * amount / float(samples));
-      float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
-      vec3 sum = vec3(0.0);
-      for (int i = 0; i < samples; i++) {
-        sum += texture2D(frame, vUv - stepUV * (float(i) + jitter)).rgb;
-      }
-      color = mix(color, sum / float(samples), 0.92 * sqrt(amount));
-      color += vec3(0.87, 0.96, 1.0) * streaks(p, radius) * lineStrength * edge * 0.52;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    gl_FragColor = vec4(expose(texelFetch(frame, pixel, 0).rgb, depth), 1.0);
+    // The sky is an sRGB background and leaves depth at the clear value.
+    if (depth < 1.0) {
+      #include <tonemapping_fragment>
     }
-    gl_FragColor = vec4(color, 1.0);
+    #include <colorspace_fragment>
   }
 `;
 
-/** Apply only to the finished main view, after antialiasing and tone mapping. */
+/** Resolve the main camera once, then integrate light before the display transform. */
 export class SpeedEffect {
-  private readonly uniforms = {
-    frame: { value: null as FramebufferTexture | null },
-    blurStrength: { value: 0 },
-    lineStrength: { value: 0 },
-    time: { value: 0 },
-    helmet: { value: false },
-  };
-  private readonly quad = new FullScreenQuad(new ShaderMaterial({
-    uniforms: this.uniforms,
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
-    fragmentShader,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-  }));
+  private readonly motion = new CameraMotion();
+  private readonly target: WebGLRenderTarget;
+  private readonly samples: number;
+  private readonly quad: FullScreenQuad;
+  private readonly shutter = { value: 0 };
+  private readonly nearPlane = { value: 0 };
+  private readonly farPlane = { value: 0 };
+  private readonly onboard = { value: false };
 
-  render(renderer: WebGLRenderer, speedRatio: number, elapsed: number, helmet: boolean): void {
-    const blurStrength = MathUtils.smoothstep(speedRatio, 0.36, 0.85);
-    if (blurStrength === 0) return;
+  constructor(private readonly renderer: WebGLRenderer) {
+    // We never composite the output alpha. Packed RGB retains HDR highlights
+    // at four bytes per pixel, including each multisample colour attachment.
+    const hdr = renderer.extensions.has("EXT_color_buffer_float");
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const supported = (format: number): Int32Array => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
+    const colorSamples = supported(hdr ? gl.R11F_G11F_B10F : gl.RGBA8);
+    const depthSamples = supported(gl.DEPTH_COMPONENT24);
+    this.samples = colorSamples.find(n => n <= 4 && depthSamples.includes(n)) ?? 0;
+    this.target = new WebGLRenderTarget(1, 1, {
+      format: hdr ? RGBFormat : RGBAFormat,
+      type: hdr ? UnsignedInt101111Type : UnsignedByteType,
+      depthTexture: new DepthTexture(1, 1),
+    });
+    this.resize();
+    this.quad = new FullScreenQuad(new ShaderMaterial({
+      uniforms: {
+        frame: { value: this.target.texture },
+        sceneDepth: { value: this.target.depthTexture },
+        toPreviousClip: { value: this.motion.toPreviousClip },
+        shutter: this.shutter,
+        nearPlane: this.nearPlane,
+        farPlane: this.farPlane,
+        onboard: this.onboard,
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    }));
+  }
 
-    const { width, height } = renderer.domElement;
-    let frame = this.uniforms.frame.value;
-    if (!frame || frame.image.width !== width || frame.image.height !== height) {
-      frame?.dispose();
-      frame = new FramebufferTexture(width, height);
-      frame.minFilter = frame.magFilter = LinearFilter;
-      this.uniforms.frame.value = frame;
+  resize(): void {
+    const { width, height } = this.renderer.domElement;
+    // Above six megapixels the extra 4x colour and depth buffers alone cost
+    // over 190 MB. Keep the full native resolution there without MSAA.
+    this.target.samples = width * height > 6_000_000 ? 0 : this.samples;
+    this.target.setSize(width, height);
+    this.motion.reset();
+  }
+
+  compile(scene: Scene, camera: PerspectiveCamera) {
+    this.renderer.setRenderTarget(this.target);
+    try {
+      return this.renderer.compileAsync(scene, camera);
+    } finally {
+      this.renderer.setRenderTarget(null);
     }
-    this.uniforms.blurStrength.value = blurStrength;
-    this.uniforms.lineStrength.value = MathUtils.smoothstep(speedRatio, 0.43, 0.9);
-    this.uniforms.time.value = elapsed;
-    this.uniforms.helmet.value = helmet;
-    renderer.copyFramebufferToTexture(frame);
-    this.quad.render(renderer);
+  }
+
+  render(scene: Scene, camera: PerspectiveCamera, speedRatio: number, dt: number, onboard: boolean): void {
+    this.renderer.setRenderTarget(this.target);
+    try {
+      this.renderer.render(scene, camera);
+    } finally {
+      this.renderer.setRenderTarget(null);
+    }
+    this.shutter.value = this.motion.update(camera, speedRatio, dt);
+    this.nearPlane.value = camera.near;
+    this.farPlane.value = camera.far;
+    this.onboard.value = onboard;
+    this.quad.render(this.renderer);
   }
 
   dispose(): void {
-    this.uniforms.frame.value?.dispose();
+    this.target.dispose();
     this.quad.material.dispose();
     this.quad.dispose();
   }

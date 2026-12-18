@@ -1,4 +1,4 @@
-export type CarId = "formula" | "retro-force";
+export type CarId = "formula" | "retro-force" | "rosso-corsa" | "silver-arc" | "blue-shift";
 
 export interface CarDefinition {
   id: CarId;
@@ -35,10 +35,43 @@ export const CARS: Record<CarId, CarDefinition> = {
     topSpeed: "302 KM/H",
     handling: "BALANCED",
   },
+  "rosso-corsa": {
+    id: "rosso-corsa",
+    code: "CAR 03",
+    name: "Rosso Corsa",
+    modelPath: "./models/rosso-corsa.glb",
+    category: "Italian grand prix",
+    tagline: "Scarlet bodywork. A flash of yellow.",
+    description: "An Italian-inspired single-seater with swept sidepods and a low engine fin.",
+    topSpeed: "310 KM/H",
+    handling: "PRECISION",
+  },
+  "silver-arc": {
+    id: "silver-arc",
+    code: "CAR 04",
+    name: "Silver Arc",
+    modelPath: "./models/silver-arc.glb",
+    category: "Modern single-seater",
+    tagline: "Satin gray with a mint pinstripe.",
+    description: "A metallic gray single-seater with a tall fin, carbon detailing and mint trim.",
+    topSpeed: "310 KM/H",
+    handling: "PRECISION",
+  },
+  "blue-shift": {
+    id: "blue-shift",
+    code: "CAR 05",
+    name: "Blue Shift",
+    modelPath: "./models/blue-shift.glb",
+    category: "Modern single-seater",
+    tagline: "Midnight blue with a cobalt sweep.",
+    description: "A dark blue single-seater with cobalt side stripes, icy trim and silver wheels.",
+    topSpeed: "310 KM/H",
+    handling: "PRECISION",
+  },
 };
 
 export const getCar = (id: string | null): CarDefinition =>
-  id === "retro-force" ? CARS["retro-force"] : CARS.formula;
+  Object.values(CARS).find((car) => car.id === id) ?? CARS.formula;
 
 export function displayGear(speed: number): string {
   if (speed < -0.5) return "R";

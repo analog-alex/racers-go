@@ -22,6 +22,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { displayGear, type CarId } from "../core/Cars";
+import { liveries } from "./Livery";
 import { cameraMount, decorateCockpit, HelmetMotion } from "./TCam";
 import type { RaceCar } from "./Car";
 
@@ -87,12 +88,12 @@ export class Onboard {
     glove: Group,
     cockpit: Group,
   ) {
-    decorateCockpit(cockpit, id === "retro-force");
+    decorateCockpit(cockpit, id);
     this.helmet = new HelmetMotion(cockpit.getObjectByName("Helmet")!);
     this.root.add(this.mount, this.steering, this.rear, cockpit);
     this.rear.position.set(0, 1.03, 1.8);
     this.rear.rotation.set(-0.04, Math.PI, 0, "YXZ");
-    this.singleSeater(id === "retro-force", glove);
+    this.singleSeater(id, glove);
     car.chassis.add(this.root);
     this.root.visible = false;
   }
@@ -121,18 +122,20 @@ export class Onboard {
     parent.add(face);
   }
 
-  private singleSeater(modern: boolean, glove: Group) {
+  private singleSeater(id: CarId, glove: Group) {
     const tub = this.root,
       wheel = this.steering;
-    const accent = paint(modern ? 0xffc000 : 0x00848c, 0.27);
-    const suit = paint(modern ? 0x212433 : 0x153844, 0.81);
-    if (modern) {
+    const kit = liveries[id];
+    const accent = paint(kit.accent, 0.27);
+    const suit = paint(kit.suit, 0.81);
+    const colors = kit.glove;
+    if (colors) {
       glove.traverse((part) => {
         if (!(part instanceof Mesh)) return;
         const material = part.material;
-        if (material.name === "Team fabric") material.color.setHex(0x303447);
-        if (material.name === "Stretch panels") material.color.setHex(0x616678);
-        if (material.name === "Race trim") material.color.setHex(0xffc000);
+        if (material.name === "Team fabric") material.color.setHex(colors.fabric);
+        if (material.name === "Stretch panels") material.color.setHex(colors.panels);
+        if (material.name === "Race trim") material.color.setHex(kit.accent);
       });
     }
     const alloy = paint(0x8c939b);

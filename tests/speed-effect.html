@@ -1,29 +1,37 @@
 <!doctype html>
-<title>High-speed camera effect</title>
-<pre id="result">Checking speed effect…</pre>
+<title>Side motion blur</title>
+<pre id="result">Checking motion blur…</pre>
 <script type="module">
-  import { WebGLRenderer } from "three";
+  import { Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer } from "three";
   import { SpeedEffect } from "/src/scene/SpeedEffect.ts";
 
   const result = document.querySelector("#result");
-  const renderer = new WebGLRenderer({ antialias: true });
-  const effect = new SpeedEffect();
+  const renderer = new WebGLRenderer();
+  const effect = new SpeedEffect(renderer);
   const gl = renderer.getContext();
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(60, 1, 0.035, 2400);
+  const bars = new Mesh(new PlaneGeometry(500, 500), new ShaderMaterial({
+    uniforms: { horizontal: { value: false } },
+    vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform bool horizontal;
+      void main() {
+        float x = horizontal ? gl_FragCoord.y : gl_FragCoord.x;
+        gl_FragColor = vec4(vec3(step(4.0, mod(x, 8.0))), 1.0);
+      }`,
+  }));
+  scene.add(bars);
   const assert = (condition, message) => { if (!condition) throw Error(message); };
 
-  // Vertical bars provide sharp edges to measure blur independently of the bright strokes.
-  function capture(speed, time, helmet = false) {
+  function capture(speed, { depth = 14, onboard = false, horizontal = false, travel = 1.5 } = {}) {
     const { width, height } = renderer.domElement;
-    renderer.setClearColor(0);
-    renderer.clear();
-    renderer.setScissorTest(true);
-    renderer.setClearColor(0xffffff);
-    for (let x = 0; x < width; x += 8) {
-      renderer.setScissor(x, 0, 4, height);
-      renderer.clear();
-    }
-    renderer.setScissorTest(false);
-    effect.render(renderer, speed, time, helmet);
+    bars.material.uniforms.horizontal.value = horizontal;
+    bars.position.z = -depth;
+    camera.position.z = travel;
+    effect.render(scene, camera, speed, 0, onboard);
+    camera.position.z = 0;
+    effect.render(scene, camera, speed, 1 / 60, onboard);
     const pixels = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     assert(gl.getError() === gl.NO_ERROR, "WebGL error");
@@ -31,38 +39,42 @@
   }
 
   try {
-    for (const [width, height] of [[640, 360], [400, 400]]) {
+    for (const [width, height] of [[640, 360], [400, 400], [360, 640]]) {
       renderer.setSize(width, height);
-      const still = capture(0, 0);
-      const early = capture(0.42, 1);
-      const earlyNext = capture(0.42, 1.1);
-      assert(early.some((value, i) => value < still[i] - 3), "Blur should start before the speed lines");
-      assert(early.every((value, i) => value === earlyNext[i]), "Speed lines appeared too early");
-      const fast = capture(1, 1);
-      const next = capture(1, 1.1);
-      const helmet = capture(1, 1, true);
-      const slow = capture(0.35, 2);
-      let blurred = 0, moving = 0;
+      effect.resize();
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      const sharp = capture(0);
+      const fast = capture(1);
+      const onboard = capture(1, { onboard: true });
+      const same = (a, b) => a.every((value, i) => value === b[i]);
+      assert(sharp.some(v => v === 0) && sharp.some(v => v === 255), "Missing test pattern");
+      assert(same(sharp, capture(0.35)), "Blur remained at low speed");
+      assert(same(sharp, capture(1, { travel: 0 })), "Stationary camera produced motion");
+      assert(same(sharp, capture(1, { depth: 2, onboard: true })), "Cockpit blurred");
+      assert(same(fast, capture(1)), "Unstable sampling or added streaks");
+      assert(same(capture(0, { horizontal: true }), capture(1, { horizontal: true })), "Vertical smear");
+      let left = 0, right = 0;
       for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
           const i = 4 * (x + y * width);
-          assert(slow[i] === still[i], "Effect remained after braking");
-          if (Math.hypot(x / width - 0.5, y / height - 0.5) < 0.25) {
-            assert(fast[i] === still[i], "Center lost focus");
+          const u = (x + 0.5) / width, v = (y + 0.5) / height;
+          if ((u >= 0.22 && u <= 0.78) || v <= 0.125 || v >= 0.875) {
+            assert(fast[i] === sharp[i] && onboard[i] === sharp[i], "Blur outside side bands");
+          } else if (Math.abs(fast[i] - sharp[i]) > 20 && Math.abs(onboard[i] - sharp[i]) > 20) {
+            if (u < 0.5) left++; else right++;
           }
-          if (y < height * 0.3) assert(helmet[i] === still[i], "Cockpit blurred");
-          if (still[i] === 255 && fast[i] < 210) blurred++;
-          if (Math.abs(fast[i] - next[i]) > 10) moving++;
         }
       }
-      assert(blurred > width * height * 0.05, "Missing edge blur");
-      assert(moving > 100, "Missing animated streaks");
+      assert(Math.min(left, right) > width * height * 0.04, "Missing side blur");
     }
     result.textContent = "PASS";
   } catch (error) {
     result.textContent = "FAIL " + error;
     throw error;
   } finally {
+    bars.geometry.dispose();
+    bars.material.dispose();
     effect.dispose();
     renderer.dispose();
   }
