@@ -81,6 +81,7 @@ export class Onboard {
   private lastMirrorTime = -1;
   private lastSpeed = -1;
   private lastGear = "";
+  private lastRevLeds = -1;
 
   constructor(
     private readonly car: RaceCar,
@@ -200,7 +201,7 @@ export class Onboard {
     }
   }
 
-  update(camera: PerspectiveCamera, speed: number, steering: number) {
+  update(camera: PerspectiveCamera, speed: number, steering: number, gearLabel?: string, revRatio?: number) {
     this.steering.rotation.z = steering * 0.86;
     this.steering.updateMatrix();
     for (const { mesh, wrist, elbow } of this.sleeves) {
@@ -215,11 +216,14 @@ export class Onboard {
     }
     this.mount.getWorldPosition(camera.position);
     this.mount.getWorldQuaternion(camera.quaternion);
-    const gear = displayGear(speed);
+    const gear = gearLabel ?? displayGear(speed);
     const kmh = Math.round(Math.abs(speed) * 3.6);
-    if (kmh === this.lastSpeed && gear === this.lastGear) return;
+    const power = revRatio !== undefined ? MathUtils.clamp(revRatio, 0, 1) : Math.abs(speed) / 94;
+    const revLeds = Math.round(power * 16);
+    if (kmh === this.lastSpeed && gear === this.lastGear && revLeds === this.lastRevLeds) return;
     this.lastSpeed = kmh;
     this.lastGear = gear;
+    this.lastRevLeds = revLeds;
     const { ctx, map } = this.dash;
     ctx.fillStyle = "#060b11";
     ctx.fillRect(0, 0, 512, 256);
@@ -234,7 +238,6 @@ export class Onboard {
     ctx.fillText("KM/H", 173, 235);
     ctx.fillText("GEAR", 420, 235);
     ctx.fillRect(335, 62, 3, 179);
-    const power = Math.abs(speed) / 94;
     for (let i = 0; i < 16; i++) {
       ctx.fillStyle = i / 16 >= power ? "#233542" : i < 10 ? "#44ffad" : i < 14 ? "#ffe321" : "#ff2d43";
       ctx.fillRect(8 + i * 31, 9, 26, 23);

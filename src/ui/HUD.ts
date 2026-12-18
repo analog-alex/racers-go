@@ -20,6 +20,8 @@ export interface HUDTelemetry {
   offroad: boolean;
   checkpoint: number;
   turn: number;
+  gearLabel?: string;
+  revRatio?: number;
 }
 
 export class HUD {
@@ -64,7 +66,10 @@ export class HUD {
   private lastCountdown = "";
   private lastMinimapTick = -1;
 
-  constructor(private readonly stage: Stage) {
+  constructor(
+    private readonly stage: Stage,
+    private readonly onSector?: (sector: string) => void,
+  ) {
     this.root.dataset.circuit = stage.id;
     this.root.setAttribute("aria-label", "Formula telemetry");
     required<HTMLElement>("#stage-code").textContent = stage.definition.code;
@@ -98,7 +103,7 @@ export class HUD {
       this.lastSpeed = speedText;
       this.speed.textContent = speedText;
     }
-    const gearText = displayGear(data.speed);
+    const gearText = data.gearLabel ?? displayGear(data.speed);
     if (gearText !== this.lastGear) {
       this.lastGear = gearText;
       this.gear.textContent = gearText;
@@ -126,12 +131,12 @@ export class HUD {
       this.lastCheckpoint = checkpointText;
       this.checkpoint.textContent = checkpointText;
     }
-    const revWidth = `${Math.min(100, 10 + (absolute / 92) * 90)}%`;
+    const revRatio = data.revRatio !== undefined ? Math.max(0, Math.min(1, data.revRatio)) : Math.min(1, absolute / 92);
+    const revWidth = `${Math.min(100, 10 + revRatio * 90)}%`;
     if (revWidth !== this.lastRevWidth) {
       this.lastRevWidth = revWidth;
       this.revFill.style.width = revWidth;
     }
-    const revRatio = Math.min(1, absolute / 92);
     let revMask = 0;
     for (let index = 0; index < this.revLights.length; index += 1) {
       const lightRatio = (index + 1) / this.revLights.length;
@@ -181,6 +186,7 @@ export class HUD {
     }
     const sectorText = data.progress < 0.333 ? "S1" : data.progress < 0.666 ? "S2" : "S3";
     if (sectorText !== this.lastSector) {
+      if (this.lastSector !== "") this.onSector?.(sectorText);
       this.lastSector = sectorText;
       this.sector.textContent = sectorText;
     }

@@ -1,8 +1,13 @@
 import "./style.css";
+import { getAudioEngine } from "./audio/AudioEngine";
+import { AudioUI } from "./audio/AudioUI";
 import { Game } from "./core/Game";
 import { getCircuit, type CircuitDefinition } from "./core/Circuit";
 import { getCar, type CarDefinition } from "./core/Cars";
 import { CarPreview } from "./scene/CarPreview";
+
+const audio = getAudioEngine();
+const audioUI = new AudioUI();
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game");
 const mainMenu = document.querySelector<HTMLElement>("#main-menu");
@@ -172,6 +177,8 @@ const openStage = (circuit: CircuitDefinition): void => {
 
 document.querySelectorAll<HTMLButtonElement>("[data-car]").forEach((button) => {
   button.addEventListener("click", () => {
+    audio.unlock();
+    audio.uiSelect();
     const car = getCar(button.dataset.car ?? null);
     if (selectedCircuit) {
       selectedCar = car;
@@ -181,7 +188,11 @@ document.querySelectorAll<HTMLButtonElement>("[data-car]").forEach((button) => {
 });
 
 document.querySelectorAll<HTMLButtonElement>("[data-circuit]").forEach((button) => {
-  button.addEventListener("click", () => openCarSelection(getCircuit(button.dataset.circuit ?? null)));
+  button.addEventListener("click", () => {
+    audio.unlock();
+    audio.uiSelect();
+    openCarSelection(getCircuit(button.dataset.circuit ?? null));
+  });
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -193,6 +204,8 @@ document.addEventListener("visibilitychange", () => {
 globalThis.addEventListener("pagehide", () => {
   disposeGame();
   disposePreviews();
+  audioUI.dispose();
+  audio.shutdown();
 }, { once: true });
 
 if (selectedCircuitFromUrl) {
@@ -202,15 +215,23 @@ if (selectedCircuitFromUrl) {
   openCircuitSelection();
 }
 
-mainStartButton.addEventListener("click", () => openCircuitSelection());
+mainStartButton.addEventListener("click", () => {
+  audio.unlock();
+  audio.uiSelect();
+  openCircuitSelection();
+});
 globalThis.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && mainMenu.classList.contains("visible")) {
     event.preventDefault();
+    audio.unlock();
+    audio.uiSelect();
     openCircuitSelection();
   }
 });
 startButton.addEventListener("click", () => {
   if (!game) return;
+  audio.unlock();
+  audio.uiSelect();
   startScreen.classList.add("leaving");
   globalThis.setTimeout(() => startScreen.classList.remove("visible", "leaving"), 650);
   game.start();

@@ -23,8 +23,14 @@ import { SpeedEffect } from "../scene/SpeedEffect";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
+import { getAudioEngine } from "../audio/AudioEngine";
+import { Drivetrain } from "../audio/Drivetrain";
+import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
+import { ENGINE_SPECS } from "../audio/params";
 import type { CircuitDefinition } from "./Circuit";
 import type { CarDefinition } from "./Cars";
+
+const FORM_CONTROL_SELECTOR = "input, textarea, select, [contenteditable], [role='slider']";
 
 const required = <T extends Element>(selector: string): T => {
   const node = document.querySelector<T>(selector);
@@ -51,6 +57,11 @@ export class Game {
   private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
   private readonly hud: HUD;
   private readonly carId: CarDefinition["id"];
+  private readonly audio = getAudioEngine();
+  private readonly drivetrain: Drivetrain;
+  private readonly startLights = new StartLightDirector();
+  private readonly offCourseDirector = new OffCourseDirector();
+  private readonly startCues: StartCue[] = [];
   private readonly clock = new Clock();
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
@@ -77,6 +88,8 @@ export class Game {
     offroad: false,
     checkpoint: 0,
     turn: 0,
+    gearLabel: "N",
+    revRatio: 0,
   };
   private readonly nearest = { index: 0, distance: 0, side: 0 } as NearestTrackResult;
   private readonly updatedNearest = { index: 0, distance: 0, side: 0 } as NearestTrackResult;
@@ -104,7 +117,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition) {
     this.stage = new Stage(circuit);
     this.carId = carDefinition.id;
-    this.hud = new HUD(this.stage);
+    this.drivetrain = new Drivetrain(ENGINE_SPECS[this.carId] ?? ENGINE_SPECS.formula);
+    this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
     this.previousCarPosition = this.startPose.position.clone();
     this.car = new RaceCar(carDefinition);
@@ -188,6 +202,7 @@ export class Game {
     sessionStorage.setItem("racers-go-camera", this.onboardSelected ? "onboard" : "chase");
     this.updateCameraLabel();
     this.applyCamera();
+    this.audio.setOnboard(this.onboardSelected, true);
   };
 
   private applyCamera(): void {
@@ -218,6 +233,11 @@ export class Game {
   start(): void {
     if (this.disposed || this.running) return;
     this.running = true;
+    this.drivetrain.reset();
+    this.startLights.reset();
+    this.offCourseDirector.reset();
+    this.audio.unlock();
+    this.audio.attachRace(this.carId, this.onboardSelected);
     this.applyCamera();
     this.hud.show();
     this.clock.start();
@@ -244,6 +264,13 @@ export class Game {
         this.hud.setCountdown("");
         this.raceStarted = true;
       }
+    }
+    const cues = this.startLights.update(this.countdown, this.raceStarted, this.stage.startLights.length, this.startCues);
+    for (let i = 0; i < cues.length; i += 1) {
+      const cue = cues[i];
+      if (cue.type === "start-light") this.audio.startLight(cue.index);
+      else if (cue.type === "lights-out") this.audio.lightsOut();
+      else this.audio.launch();
     }
 
     const throttle = this.input.axis(THROTTLE_NEGATIVE, THROTTLE_POSITIVE);
@@ -298,12 +325,23 @@ export class Game {
     const lookTangent = this.stage.tangent(lookAhead);
     const currentTangent = this.stage.tangent(this.updatedNearest.index);
     const turn = lookTangent.z * currentTangent.x - lookTangent.x * currentTangent.z;
+    const drivetrainFrame = this.drivetrain.update(
+      this.speed,
+      Math.max(0, throttle),
+      this.dynamicsInput.braking,
+      this.raceStarted,
+      dt,
+    );
+    this.audio.update(drivetrainFrame, Math.abs(this.speed), this.dynamicsInput.braking, dt);
+
     this.hudTelemetry.speed = this.speed;
     this.hudTelemetry.elapsed = this.elapsed;
     this.hudTelemetry.progress = progress;
     this.hudTelemetry.offroad = offroad;
     this.hudTelemetry.checkpoint = this.checkpoint;
     this.hudTelemetry.turn = turn;
+    this.hudTelemetry.gearLabel = drivetrainFrame.gearLabel;
+    this.hudTelemetry.revRatio = drivetrainFrame.rpmNorm;
     this.hud.update(this.hudTelemetry);
 
     this.updateCamera(dt, braking || throttle < 0);
@@ -321,6 +359,9 @@ export class Game {
     const gateRadius = this.stage.roadWidth + 5;
     if (nearestIndex >= targetIndex - 2 && this.car.root.position.distanceTo(target) <= gateRadius) {
       this.checkpoint += 1;
+      if (this.checkpoint < this.stage.checkpointIndices.length) {
+        this.audio.split(this.checkpoint);
+      }
     }
   }
 
@@ -337,6 +378,11 @@ export class Game {
     const strandedOffCourse = distanceFromCourse > this.stage.roadWidth + 9 && Math.abs(this.speed) < 1.2;
     this.offCourseTime = beyondRecoveryArea ? this.offCourseTime + dt : Math.max(0, this.offCourseTime - dt * 2);
     this.stuckTime = strandedOffCourse ? this.stuckTime + dt : 0;
+    const warningCue = this.offCourseDirector.update(this.offCourseTime, this.elapsed);
+    if (warningCue) {
+      if (warningCue.type === "pulse") this.audio.offCoursePulse(warningCue.urgency);
+      else this.audio.offCourseClear();
+    }
 
     if (distanceFromCourse > 105) {
       this.fail("Stage boundary crossed.", progress);
@@ -352,6 +398,8 @@ export class Game {
     this.running = false;
     this.input.clear();
     this.renderer.setAnimationLoop(null);
+    this.audio.hush();
+    this.audio.fail();
     this.hud.hide();
     required<HTMLElement>("#failure-reason").textContent = reason;
     required<HTMLElement>("#failure-time").textContent = HUD.formatTime(this.elapsed);
@@ -362,7 +410,13 @@ export class Game {
 
   private updateCamera(dt: number, braking: boolean, snap = false): void {
     if (this.onboardSelected) {
-      this.onboard?.update(this.camera, this.speed, this.steering);
+      this.onboard?.update(
+        this.camera,
+        this.speed,
+        this.steering,
+        this.drivetrain.frame.gearLabel,
+        this.drivetrain.frame.rpmNorm,
+      );
       return;
     }
     // Carry the camera through the car's translation before smoothing its
@@ -398,6 +452,8 @@ export class Game {
     this.running = false;
     this.renderer.setAnimationLoop(null);
     const result = this.hud.finish(this.elapsed);
+    this.audio.hush();
+    this.audio.finish(result.isBest, result.delta === null);
     this.hud.hide();
     required<HTMLElement>("#finish-title").textContent = result.isBest ? "Record!" : "Finished";
     required<HTMLElement>("#final-time").textContent = HUD.formatTime(this.elapsed);
@@ -417,6 +473,8 @@ export class Game {
 
   private readonly onGlobalKey = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    const target = event.target as HTMLElement | null;
+    if (event.code !== "Escape" && target?.closest(FORM_CONTROL_SELECTOR)) return;
     if (event.code === "KeyC" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       this.toggleCamera();
       return;
@@ -431,6 +489,7 @@ export class Game {
       this.paused = !this.paused;
       this.input.clear();
       this.clock.getDelta();
+      this.audio.setPaused(this.paused);
       required<HTMLElement>("#pause-screen").classList.toggle("visible", this.paused);
       if (this.paused) required<HTMLButtonElement>("#resume-button").focus();
     }
@@ -440,6 +499,7 @@ export class Game {
     if (!this.paused || this.disposed) return;
     this.paused = false;
     this.clock.getDelta();
+    this.audio.setPaused(false);
     required<HTMLElement>("#pause-screen").classList.remove("visible");
     required<HTMLCanvasElement>("#game").focus();
   }
@@ -459,6 +519,7 @@ export class Game {
     this.running = false;
     this.paused = false;
     this.renderer.setAnimationLoop(null);
+    this.audio.detachRace();
     this.hud.hide();
     globalThis.removeEventListener("resize", this.resize);
     globalThis.removeEventListener("keydown", this.onGlobalKey);
