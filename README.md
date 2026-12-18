@@ -25,12 +25,19 @@ Each stage has split gates, progress tracking, a minimap, a countdown, failure r
 | --- | --- |
 | Accelerate | `W` / `↑` |
 | Steer | `A` / `←`, `D` / `→` |
-| Brake | `Space` |
+| Brake in either direction | `Space` |
+| Brake, then reverse when stopped | `S` / `↓` |
 | Switch chase / T-cam | `C` |
 | Reset stage | `R` |
 | Pause / resume | `Esc` |
 
 Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
+
+## Driving physics
+
+The engine drives the rear wheels through an automatic clutch, eight-speed gearbox and open differential. Each tire can grip, slip or lock independently. Hard braking can lock the fronts and reduce steering authority. Release the brake to let them roll again. The yellow sidewall marks follow each wheel, so they stop blurring when that wheel locks.
+
+The simulation runs at 240 Hz. `src/core/Drivetrain.ts` integrates engine RPM and clutch torque using the maps in `Powertrains.ts`. `WheelDynamics.ts` solves tire and disc friction, and `FormulaDynamics.ts` combines the resulting forces with aerodynamic drag, load transfer and the road-following steering model. The default brake bias is 56% front, adjustable in `FormulaDynamics.brakeBias`. See [the drivetrain plan and test results](DRIVETRAIN_PLAN.md).
 
 ## Local development
 
@@ -60,7 +67,7 @@ public/images/  # in-game captures used on the menu and track cards
 tools/          # Blender source for the vehicle models
 ```
 
-All cars use the same FormulaDynamics settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
+All cars share the chassis model and use individual powertrain settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
 
 ## Vehicle and circuit art
 

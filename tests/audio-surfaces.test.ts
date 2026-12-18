@@ -111,3 +111,14 @@ test("kerbPulseHarmonics rotates rear-axle phase cleanly without NaNs", () => {
   }
   expect(rear.imag[1]).not.toBeCloseTo(front.imag[1], 3);
 });
+
+test("wheelspin squeals at low road speed and lockup follows measured slip", () => {
+  const state = new SurfaceState(makeSyntheticSurface());
+  const spin = state.update(baseInput({ speed: 1, spin: 8, wheelHz: 17 }));
+  expect(spin.squealGain).toBeGreaterThan(0.1);
+  expect(spin.wheelHz).toBe(17);
+  const brake = baseInput({ braking: true, longitudinalG: -2, slipAngle: 0, lockup: 1, wheelHz: 0 });
+  expect(state.update(brake).lockupGain).toBeGreaterThan(0.05);
+  expect(state.frame.wheelHz).toBe(0);
+  expect(state.update({ ...brake, slipAngle: 0.25, lockup: 0 }).lockupGain).toBe(0);
+});

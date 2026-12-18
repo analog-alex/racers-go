@@ -51,8 +51,6 @@ export class EngineVoice {
   private readonly gearFilter: BiquadFilterNode;
   private readonly gearGain: GainNode;
 
-  private readonly turboOscA?: OscillatorNode;
-  private readonly turboOscB?: OscillatorNode;
   private readonly turboFilter?: BiquadFilterNode;
   private readonly turboGain?: GainNode;
 
@@ -245,26 +243,19 @@ export class EngineVoice {
       this.gearOsc,
     );
 
-    // Turbo spool whistle
+    // Shape the intake air into a broad rush under boost. Two detuned
+    // sine waves here used to beat against each other around 6 kHz.
     if (spec.hasTurbo && spec.turboGain > 0) {
-      this.turboOscA = ctx.createOscillator();
-      this.turboOscA.type = "sine";
-      this.turboOscA.frequency.setValueAtTime(spec.turboBaseHz, now);
-      this.turboOscB = ctx.createOscillator();
-      this.turboOscB.type = "sine";
-      this.turboOscB.frequency.setValueAtTime(spec.turboBaseHz * 1.0042, now);
       this.turboFilter = ctx.createBiquadFilter();
       this.turboFilter.type = "bandpass";
       this.turboFilter.frequency.setValueAtTime(spec.turboBaseHz, now);
-      this.turboFilter.Q.setValueAtTime(5.5, now);
+      this.turboFilter.Q.setValueAtTime(0.9, now);
       this.turboGain = ctx.createGain();
-      this.turboGain.gain.setValueAtTime(0.001, now);
-      this.turboOscA.connect(this.turboFilter);
-      this.turboOscB.connect(this.turboFilter);
+      this.turboGain.gain.setValueAtTime(0, now);
+      this.intakeNoise.connect(this.turboFilter);
       this.turboFilter.connect(this.turboGain);
       this.turboGain.connect(this.chaseOut);
       this.turboGain.connect(this.tcamOut);
-      this.sources.push(this.turboOscA, this.turboOscB);
     }
 
     // MGU-K / ERS whine
@@ -375,23 +366,21 @@ export class EngineVoice {
     this.gritGain.gain.setTargetAtTime(frame.overrun ? 0.008 : 0.015 + load * 0.085 * rpmNorm, now, 0.03);
 
     const speedNorm = clamp(absSpeed / 94, 0, 1);
-    const meshHz = clamp((crankHz / Math.max(1, frame.overallRatio)) * 22 * 4 + 260, 260, 6800);
+    const meshHz = clamp((Math.abs(frame.carrierOmega) / (2 * Math.PI)) * 22 * 4 + 260, 260, 6800);
     this.gearOsc.frequency.setTargetAtTime(meshHz, now, 0.03);
     this.gearFilter.frequency.setTargetAtTime(meshHz, now, 0.03);
-    this.gearGain.gain.setTargetAtTime(spec.gearWhineGain * speedNorm * (0.4 + 0.6 * load), now, 0.04);
+    this.gearGain.gain.setTargetAtTime(spec.gearWhineGain * speedNorm * (0.25 + 0.1 * load), now, 0.04);
 
-    if (this.turboOscA && this.turboOscB && this.turboFilter && this.turboGain) {
+    if (this.turboFilter && this.turboGain) {
       const boostPow = Math.pow(frame.boost, 0.75);
       const turboHz = spec.turboBaseHz + spec.turboSpanHz * boostPow;
-      this.turboOscA.frequency.setTargetAtTime(turboHz, now, 0.04);
-      this.turboOscB.frequency.setTargetAtTime(turboHz * 1.0042, now, 0.04);
       this.turboFilter.frequency.setTargetAtTime(turboHz, now, 0.04);
-      this.turboGain.gain.setTargetAtTime(0.004 + spec.turboGain * Math.pow(frame.boost, 1.35), now, 0.04);
+      this.turboGain.gain.setTargetAtTime(spec.turboGain * Math.pow(frame.boost, 1.35), now, 0.04);
     }
 
     if (this.ersOsc && this.ersFilter && this.ersGain) {
       const ersHz = clamp(crankHz * spec.ersOrder, 320, 6200);
-      const ersDriver = braking && absSpeed > 15 ? 0.95 * speedNorm : load * (1 - 0.55 * speedNorm * speedNorm);
+      const ersDriver = braking && absSpeed > 15 ? 0.95 * speedNorm : 0.25 * load * (1 - 0.55 * speedNorm * speedNorm);
       this.ersOsc.frequency.setTargetAtTime(ersHz, now, 0.035);
       this.ersFilter.frequency.setTargetAtTime(ersHz, now, 0.035);
       this.ersGain.gain.setTargetAtTime(spec.ersGain * clamp(ersDriver, 0, 1), now, 0.04);

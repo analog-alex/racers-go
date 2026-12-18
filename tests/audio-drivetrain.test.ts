@@ -35,8 +35,13 @@ test("full-throttle acceleration shifts cleanly through all 8 gears and contrast
   expect(v12.frame.gear).toBe(8);
   expect(v6Upshifts).toBe(7);
   expect(v12Upshifts).toBe(7);
-  // Modern V6 cruises just under redline at 94 m/s while classic V12 pins the limiter.
+  // With the GLB's 374 mm rolling radius both are below redline at 94 m/s.
+  expect(v12.frame.rpm).toBeGreaterThan(v6.frame.rpm);
+  expect(v12.frame.limiter).toBe(false);
   expect(v6.frame.limiter).toBe(false);
+  const ratio = v12.spec.gearRatios[7] * v12.spec.finalDrive;
+  const redlineSpeed = v12.spec.redlineRpm * 2 * Math.PI * 0.374 / (60 * ratio);
+  for (let i = 0; i < 30; i++) v12.update(redlineSpeed + 0.5, 1, false, true, dt);
   expect(v12.frame.limiter).toBe(true);
 });
 
