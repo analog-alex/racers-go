@@ -275,7 +275,13 @@ export class Onboard {
       }
     });
     for (const mat of materials) {
-      if (mat.map instanceof CanvasTexture) mat.map.dispose();
+      mat.map?.dispose();
+      if (mat instanceof MeshStandardMaterial) {
+        mat.normalMap?.dispose();
+        mat.roughnessMap?.dispose();
+        mat.metalnessMap?.dispose();
+        mat.emissiveMap?.dispose();
+      }
       mat.dispose();
     }
     this.reflection.dispose();

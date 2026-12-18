@@ -6,6 +6,7 @@ import {
   DoubleSide,
   Group,
   InstancedMesh,
+  MathUtils,
   Mesh,
   MeshStandardMaterial,
   Matrix4,
@@ -38,31 +39,88 @@ const SILVERSTONE_TRACK_POINTS = [
 ] as const;
 
 const SUZUKA_TRACK_POINTS = [
-  // Simplified from the modern 5.807 km GP layout. These GPS-shaped points
-  // preserve the real corner sequence: First/Second Curve, the Esses,
-  // Dunlop, both Degners, Hairpin, Spoon, 130R, Casio Triangle, and the last
-  // corner. The west-straight return is elevated where it crosses Degner.
-  [287, 0, 28],
-  [400, 0, 289], [405, 0, 330], [397, 0, 379], [389, 0, 398],
-  [378, 0, 405], [365, 0, 400], [358, 0.5, 390], [310, 1.5, 262],
-  [278, 2.5, 255], [263, 3.5, 242], [239, 4.5, 136], [225, 5.5, 121],
-  [187, 6.5, 114], [173, 7.5, 98], [164, 8.5, 45], [177, 9.5, -42],
-  [170, 10, -76], [153, 9.5, -96], [114, 8.5, -121], [86, 7.5, -116],
-  [49, 6, -76], [0, 4, 34], [-65, 2, 45], [-80, 0, -40],
-  [-94, 0, -196], [-77, 1, -289], [-79, 1.5, -300], [-85, 1.5, -305],
-  [-92, 1, -300], [-126, 0.5, -199], [-145, 0, -166], [-163, 0, -152],
-  [-206, 0, -148], [-263, 0, -182], [-290, 0, -220], [-312, 0, -276],
-  [-342, 0, -396], [-366, 0, -405], [-384, 0, -399], [-399, 0, -382],
-  [-405, 0, -357], [-400, 0, -319], [-363, 1.4, -256],
-  [-315, 3.2, -194], [-262, 5, -149], [-61, 7.4, -17], [-38, 6.2, -24],
-  [0, 3.2, -59], [83, 0.8, -193], [103, 0, -171], [134, 0, -206],
-  [165, 0, -203], [196, 0, -173], [216, 0, -134],
+  // Cleaned figure-eight GP layout preserving Suzuka's iconic corner sequence:
+  // Start/Finish straight, Turn 1/2, Esses, Dunlop, Degner 1/2, Underpass,
+  // Hairpin, 200R, Spoon, West Straight climb, Crossover Bridge, 130R, Casio
+  // Triangle, and Final Corner. Evenly spaced control points keep every turn
+  // radius > roadWidth + shoulder and separate all non-crossing legs by >= 50 m.
+  [287, 0, 28], [332, 0, 132], [376, 0, 234],
+  [405, 0, 310], [416, 0, 372], [398, 0, 412], [364, 0, 422], [336, 0.3, 392], [320, 0.9, 330],
+  [302, 1.6, 270], [272, 2.5, 246], [258, 3.4, 206], [244, 4.3, 154], [218, 5.2, 126],
+  [184, 6.2, 110], [168, 7.2, 78], [164, 8.2, 24],
+  [178, 9.4, -42], [168, 10.0, -86], [136, 9.4, -114], [96, 8.2, -112],
+  [64, 6.4, -70], [32, 4.8, -12], [-4, 3.4, 38], [-50, 2.2, 54], [-78, 1.0, 32],
+  [-82, 0.15, -28], [-86, 0, -110], [-84, 0.1, -196],
+  [-64, 0.8, -280], [-70, 1.4, -314], [-98, 1.4, -330], [-128, 0.8, -310], [-136, 0.25, -210],
+  [-164, 0, -166], [-210, 0, -162], [-258, 0, -196], [-292, 0, -242], [-318, 0, -310],
+  [-344, 0, -390], [-382, 0, -412], [-414, 0, -388], [-416, 0, -334], [-388, 0.5, -276],
+  [-340, 2.0, -206], [-282, 3.8, -146], [-210, 5.4, -100], [-134, 6.8, -54],
+  [-62, 7.6, -16], [-20, 6.2, -32], [8, 3.6, -78], [36, 1.5, -138],
+  [68, 0.3, -188], [104, 0.05, -210], [144, 0, -198], [184, 0, -206],
+  [216, 0, -182], [234, 0, -128], [256, 0, -52],
 ] as const;
+
+const SUZUKA_BRIDGE_RANGE = [562, 588] as const;
+
+const SUZUKA_KERB_RUNS: ReadonlyArray<readonly [number, number, -1 | 1]> = [
+  // Turn 1 / Turn 2 (RIGHT: inside +1, outside -1)
+  [68, 96, 1],
+  [76, 104, -1],
+  // Esses (L, R, L, R inside apexes)
+  [118, 127, -1],
+  [128, 136, 1],
+  [147, 160, -1],
+  [161, 172, 1],
+  // Dunlop (LEFT: inside -1, outside +1)
+  [196, 226, -1],
+  [216, 234, 1],
+  // Degner 1 & 2 (RIGHT: inside +1, outside -1)
+  [252, 278, 1],
+  [268, 283, -1],
+  // Hairpin (LEFT: inside -1, outside +1)
+  [339, 362, -1],
+  [348, 370, 1],
+  // 200R (RIGHT: inside +1, outside -1)
+  [383, 404, 1],
+  [396, 416, -1],
+  // Spoon double-apex (LEFT: inside -1, outside +1)
+  [448, 478, -1],
+  [466, 488, 1],
+  // 130R exit (off the bridge, outside +1)
+  [590, 602, 1],
+  // Casio Triangle & Final Corner (R, L, R apexes + outer exit)
+  [625, 635, 1],
+  [636, 644, -1],
+  [645, 661, 1],
+  [654, 672, -1],
+];
+
+const SILVERSTONE_KERB_RUNS: ReadonlyArray<readonly [number, number, -1 | 1]> = [
+  [42, 74, -1],
+  [82, 112, 1],
+  [126, 157, -1],
+  [165, 194, 1],
+  [218, 252, -1],
+  [273, 306, 1],
+  [326, 360, -1],
+  [374, 411, 1],
+  [430, 466, -1],
+  [485, 520, 1],
+  [538, 576, -1],
+  [590, 625, 1],
+  [642, 680, -1],
+];
 
 export interface NearestTrackResult {
   index: number;
   distance: number;
   side: number;
+}
+
+export interface RoadSurfaceSample {
+  height: number;
+  slope: number;
+  tangent: Vector3;
 }
 
 interface MinimapCache {
@@ -81,52 +139,72 @@ export class Stage {
   readonly roadWidth: number;
   readonly checkpoints: Vector3[] = [];
   readonly checkpointIndices = [140, 280, 420, 560, 700] as const;
+  readonly bridgeRange: readonly [number, number] | null;
+  readonly kerbRuns: ReadonlyArray<readonly [number, number, -1 | 1]>;
+  readonly uniformSpacing: boolean;
   private readonly renderSamples: Vector3[];
   private readonly renderNormals: Vector3[];
   private readonly tangents: Vector3[] = [];
   private readonly normals: Vector3[] = [];
   private readonly silverstoneMaterials: SilverstoneMaterials;
   private readonly vergeLimits: [number, number][];
+  private readonly barrierLimits: [number, number][];
   private readonly minimapCaches = new WeakMap<HTMLCanvasElement, MinimapCache>();
   private readonly mapCenterX: number;
   private readonly mapCenterZ: number;
   private readonly mapScale: number;
+  private readonly surfaceTangent = new Vector3();
+  private readonly groundWidth: number;
+  private readonly groundDepth: number;
   private disposed = false;
   readonly startLights: MeshStandardMaterial[];
 
   constructor(circuit: CircuitDefinition) {
     this.id = circuit.id;
     this.definition = circuit;
+    const japan = circuit.id === "suzuka";
+    this.uniformSpacing = japan;
+    this.bridgeRange = japan ? SUZUKA_BRIDGE_RANGE : null;
+    this.kerbRuns = japan ? SUZUKA_KERB_RUNS : SILVERSTONE_KERB_RUNS;
     this.curve = new CatmullRomCurve3(
-      (circuit.id === "silverstone" ? SILVERSTONE_TRACK_POINTS : SUZUKA_TRACK_POINTS).map(([x, y, z]) => new Vector3(x, y, z)),
+      (japan ? SUZUKA_TRACK_POINTS : SILVERSTONE_TRACK_POINTS).map(([x, y, z]) => new Vector3(x, y, z)),
       true,
-      "catmullrom",
-      0.35,
+      japan ? "centripetal" : "catmullrom",
+      japan ? 0.5 : 0.35,
     );
-    this.samples = this.curve.getPoints(700);
+    this.samples = japan ? this.curve.getSpacedPoints(700) : this.curve.getPoints(700);
     // Refine only the visible mesh; gameplay and authored landmark indices
-    // retain their original 700-segment parameterization.
-    this.renderSamples = this.curve.getPoints(2800);
+    // retain their 700-segment parameterization.
+    this.renderSamples = japan ? this.curve.getSpacedPoints(2800) : this.curve.getPoints(2800);
+    if (japan) {
+      // Prevent subtle spline vertical undershoots below the flat ground plane.
+      for (const point of this.samples) if (point.y < 0) point.y = 0;
+      for (const point of this.renderSamples) if (point.y < 0) point.y = 0;
+    }
     this.renderNormals = this.renderSamples.map((_, index) => {
-      const tangent = this.curve.getTangent(index / 2800);
+      const u = index / 2800;
+      const tangent = japan ? this.curve.getTangentAt(u) : this.curve.getTangent(u);
       return new Vector3(-tangent.z, 0, tangent.x).normalize();
     });
-    // A ribbon wider than the local radius folds through itself on the
-    // inside of hairpins. Bound paint and verge offsets by the perpendicular
-    // bisectors to nearby stations on the same road, leaving physics intact.
+    // Bound paint, shoulder, and verge offsets by perpendicular bisectors to
+    // nearby same-level stations across the whole circuit, while ignoring
+    // grade-separated bridge/underpass crossings (|dy| > 3.5 m).
+    const count = this.renderSamples.length - 1;
     this.vergeLimits = this.renderSamples.map((p, i) => {
       const limits: [number, number] = [32, 32];
       const normal = this.renderNormals[i];
-      const count = this.renderSamples.length - 1;
-      for (let d = -220; d <= 220; d++) {
-        if (!d) continue;
-        const q = this.renderSamples[(i + d + count) % count];
-        const dx = q.x - p.x,
-          dz = q.z - p.z;
+      for (let j = 0; j < count; j++) {
+        if (j === i || (i === count && j === 0)) continue;
+        const q = this.renderSamples[j];
+        if (Math.abs(q.y - p.y) > 3.5) continue;
+        const dx = q.x - p.x;
+        const dz = q.z - p.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 64 * 64) continue;
         const dot = dx * normal.x + dz * normal.z;
         if (Math.abs(dot) < 0.00001) continue;
         const side = dot > 0 ? 1 : 0;
-        limits[side] = Math.min(limits[side], (dx * dx + dz * dz) / (2 * Math.abs(dot)));
+        limits[side] = Math.min(limits[side], distSq / (2 * Math.abs(dot)));
       }
       return limits;
     });
@@ -143,16 +221,23 @@ export class Stage {
     this.mapCenterX = (minX + maxX) / 2;
     this.mapCenterZ = (minZ + maxZ) / 2;
     this.mapScale = Math.min(146 / (maxX - minX), 146 / (maxZ - minZ));
+    this.groundWidth = Math.max(2400, maxX - minX + 900);
+    this.groundDepth = Math.max(2400, maxZ - minZ + 900);
     this.roadWidth = 14;
-    this.silverstoneMaterials = createSilverstoneMaterials(this.id === "suzuka");
+    this.silverstoneMaterials = createSilverstoneMaterials(japan);
     this.samples.forEach((_, index) => {
-      const tangent = this.curve.getTangent(index / (this.samples.length - 1)).normalize();
+      const u = index / (this.samples.length - 1);
+      const tangent = (japan ? this.curve.getTangentAt(u) : this.curve.getTangent(u)).normalize();
       this.tangents.push(tangent);
       this.normals.push(new Vector3(-tangent.z, 0, tangent.x).normalize());
     });
+    this.barrierLimits = this.samples.map((point, index) => {
+      const u = index / (this.samples.length - 1);
+      return [this.wallOffsetAt(u, -1, point), this.wallOffsetAt(u, 1, point)];
+    });
     this.buildGround();
     this.buildRoad();
-    if (this.id === "suzuka") {
+    if (japan) {
       this.buildBanks();
       this.buildSuzukaCrossover();
     }
@@ -173,21 +258,35 @@ export class Stage {
   }
 
   nearestInto(point: Vector3, hint: number, result: NearestTrackResult): NearestTrackResult {
-    let bestIndex = Math.max(0, Math.min(this.samples.length - 1, hint));
+    const count = this.samples.length - 1;
+    const center = ((Math.round(hint) % count) + count) % count;
+    const window = this.uniformSpacing ? 24 : 60;
+    let bestIndex = center;
     let bestDistanceSq = Number.POSITIVE_INFINITY;
-    const from = Math.max(0, bestIndex - 60);
-    const to = Math.min(this.samples.length - 1, bestIndex + 60);
-    for (let index = from; index <= to; index += 1) {
-      const distanceSq = point.distanceToSquared(this.samples[index]);
+    for (let delta = -window; delta <= window; delta += 1) {
+      const index = (center + delta + count) % count;
+      const sample = this.samples[index];
+      const dx = point.x - sample.x;
+      const dy = point.y - sample.y;
+      const dz = point.z - sample.z;
+      const distanceSq = dx * dx + dy * dy + dz * dz;
       if (distanceSq < bestDistanceSq) {
         bestDistanceSq = distanceSq;
         bestIndex = index;
       }
     }
     const sample = this.samples[bestIndex];
+    const normal = this.normals[bestIndex];
+    const side = (point.x - sample.x) * normal.x + (point.z - sample.z) * normal.z;
+    // Project onto the local track centerline so straight-segment sample spacing
+    // never inflates off-course distance measurements.
+    const tangent = this.tangents[bestIndex];
+    const along = (point.x - sample.x) * tangent.x + (point.z - sample.z) * tangent.z;
+    const projectedY = sample.y + along * tangent.y;
+    const dy = point.y - (projectedY + 0.42);
     result.index = bestIndex;
-    result.distance = Math.sqrt(bestDistanceSq);
-    result.side = (point.x - sample.x) * this.normals[bestIndex].x + (point.z - sample.z) * this.normals[bestIndex].z;
+    result.side = side;
+    result.distance = Math.hypot(side, Math.max(0, Math.abs(dy) - 1.5));
     return result;
   }
 
@@ -197,18 +296,119 @@ export class Stage {
   }
 
   roadHeight(index: number): number {
-    return this.samples[Math.max(0, Math.min(this.samples.length - 1, index))].y + 0.42;
+    const count = this.samples.length - 1;
+    const wrapped = ((Math.round(index) % count) + count) % count;
+    return this.samples[wrapped].y + 0.42;
+  }
+
+  /** Continuously interpolated road height and tangent around the given station. */
+  roadSurfaceAt(point: Vector3, index: number): RoadSurfaceSample {
+    const count = this.samples.length - 1;
+    const i0 = ((Math.round(index) % count) + count) % count;
+    const p0 = this.samples[i0];
+    const t0 = this.tangents[i0];
+    const along = (point.x - p0.x) * t0.x + (point.z - p0.z) * t0.z;
+    const i1 = along >= 0 ? (i0 + 1) % count : (i0 - 1 + count) % count;
+    const p1 = this.samples[i1];
+    const segX = p1.x - p0.x;
+    const segZ = p1.z - p0.z;
+    const segLenSq = segX * segX + segZ * segZ;
+    const frac = segLenSq > 1e-6 ? MathUtils.clamp(((point.x - p0.x) * segX + (point.z - p0.z) * segZ) / segLenSq, 0, 1) : 0;
+    const height = MathUtils.lerp(p0.y, p1.y, frac) + 0.075;
+    this.surfaceTangent.copy(t0).lerp(this.tangents[i1], frac).normalize();
+    return {
+      height,
+      slope: Math.asin(MathUtils.clamp(this.surfaceTangent.y, -0.5, 0.5)),
+      tangent: this.surfaceTangent,
+    };
   }
 
   tangent(index: number): Vector3 {
-    return this.tangents[Math.max(0, Math.min(this.tangents.length - 1, index))];
+    const count = this.samples.length - 1;
+    return this.tangents[((Math.round(index) % count) + count) % count];
   }
 
   normal(index: number): Vector3 {
-    return this.normals[Math.max(0, Math.min(this.normals.length - 1, index))];
+    const count = this.samples.length - 1;
+    return this.normals[((Math.round(index) % count) + count) % count];
   }
 
-  trackClearance(position: Vector3, sourceIndex: number, localWindow = 45): number {
+  vergeLimitAt(sampleIndex: number, side: -1 | 1): number {
+    const count = this.renderSamples.length - 1;
+    const renderIndex = ((Math.round(sampleIndex * 4) % count) + count) % count;
+    return this.vergeLimits[renderIndex][side > 0 ? 1 : 0];
+  }
+
+  isBridgeIndex(sampleIndex: number): boolean {
+    if (!this.bridgeRange) return false;
+    return sampleIndex >= this.bridgeRange[0] && sampleIndex <= this.bridgeRange[1];
+  }
+
+  /** Shared barrier offset used by both Venue.perimeter() and Game collision containment. */
+  wallOffsetAt(u: number, side: -1 | 1, point: Vector3): number {
+    const count = this.samples.length - 1;
+    const wrappedU = ((u % 1) + 1) % 1;
+    const samplePos = wrappedU * count;
+    const length = this.curve.getLength();
+    const japan = this.id === "suzuka";
+
+    if (this.bridgeRange) {
+      const [bStart, bEnd] = this.bridgeRange;
+      if (samplePos >= bStart && samplePos <= bEnd) {
+        return this.roadWidth + 1.6;
+      }
+    }
+
+    let flatOffset: number;
+    if (japan) {
+      const forwardDist = wrappedU * length;
+      const backwardDist = (1 - wrappedU) * length;
+      // Keep the tight pit-wall corridor aligned to the actual pit-lane apron
+      // ahead of start/finish, with only a short taper behind the finish line.
+      const distFromPit = forwardDist <= 185 ? 0 : backwardDist <= 28 ? 0 : Math.min(forwardDist - 185, backwardDist - 28);
+      flatOffset =
+        (side === 1 ? 17.65 : 21) + MathUtils.smoothstep(distFromPit, 0, 75) * (9 + 4 * Math.sin(wrappedU * 35));
+    } else {
+      const distance = Math.min(wrappedU, 1 - wrappedU) * length;
+      flatOffset =
+        (side === 1 ? 17.65 : 21) + MathUtils.smoothstep(distance, 196, 271) * (9 + 4 * Math.sin(wrappedU * 35));
+    }
+
+    let verge = japan ? MathUtils.lerp(flatOffset, 19.4, MathUtils.smoothstep(point.y, 0.05, 0.8)) : flatOffset;
+
+    if (this.bridgeRange) {
+      const [bStart, bEnd] = this.bridgeRange;
+      const flare = 6;
+      if (samplePos >= bStart - flare && samplePos < bStart) {
+        verge = MathUtils.lerp(verge, this.roadWidth + 1.6, MathUtils.smoothstep(samplePos, bStart - flare, bStart));
+      } else if (samplePos > bEnd && samplePos <= bEnd + flare) {
+        verge = MathUtils.lerp(this.roadWidth + 1.6, verge, MathUtils.smoothstep(samplePos, bEnd, bEnd + flare));
+      }
+    }
+
+    const limit = this.vergeLimitAt(samplePos, side);
+    // Keep inner-corner walls smoothly inside the perpendicular bisector so
+    // perimeter walls never invert into bowtie loops or disappear between legs.
+    return Math.max(this.roadWidth + 1.6, Math.min(verge, limit - 0.8));
+  }
+
+  barrierOffset(index: number, side: number): number {
+    const count = this.samples.length - 1;
+    const wrapped = ((Math.round(index) % count) + count) % count;
+    return this.barrierLimits[wrapped][side >= 0 ? 1 : 0];
+  }
+
+  isOnKerb(index: number, side: number): boolean {
+    const absSide = Math.abs(side);
+    if (absSide < this.roadWidth - 0.2 || absSide > this.roadWidth + 2.2) return false;
+    const sign = side >= 0 ? 1 : -1;
+    for (const [start, end, kerbSide] of this.kerbRuns) {
+      if (kerbSide === sign && index >= start && index <= end) return true;
+    }
+    return false;
+  }
+
+  trackClearance(position: Vector3, sourceIndex: number, localWindow = 45, maxVerticalDelta = Number.POSITIVE_INFINITY): number {
     const finalIndex = this.samples.length - 1;
     let bestDistanceSq = Number.POSITIVE_INFINITY;
     // The last sample duplicates the first on this closed curve.
@@ -217,6 +417,7 @@ export class Stage {
       const circularDelta = Math.min(directDelta, finalIndex - directDelta);
       if (circularDelta <= localWindow) continue;
       const sample = this.samples[index];
+      if (Math.abs(position.y - sample.y) > maxVerticalDelta) continue;
       const dx = position.x - sample.x;
       const dz = position.z - sample.z;
       bestDistanceSq = Math.min(bestDistanceSq, dx * dx + dz * dz);
@@ -224,36 +425,77 @@ export class Stage {
     return Math.sqrt(bestDistanceSq);
   }
 
-  surfaceGrip(_index: number, side: number): number {
-    return Math.abs(side) > this.roadWidth - 0.7 ? 0.42 : 1;
+  surfaceGrip(index: number, side: number): number {
+    const absSide = Math.abs(side);
+    if (absSide <= this.roadWidth + 0.35) return 1;
+    if (this.isOnKerb(index, side)) return 0.92;
+    return 0.42;
   }
 
   drawMinimapStatic(canvas: HTMLCanvasElement): void {
     const cache = this.getMinimapCache(canvas);
     if (cache.drawn) return;
     const context = cache.staticContext;
+    const toX = (point: Vector3) => 95 + (point.x - this.mapCenterX) * this.mapScale;
+    const toY = (point: Vector3) => 95 + (point.z - this.mapCenterZ) * this.mapScale;
+    const traceRange = (start: number, end: number) => {
+      context.beginPath();
+      for (let index = start; index <= end; index += 1) {
+        const point = this.samples[index];
+        const x = toX(point);
+        const y = toY(point);
+        if (index === start) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+    };
+
     context.clearRect(0, 0, 190, 190);
     context.lineCap = "round";
     context.lineJoin = "round";
+    traceRange(0, this.samples.length - 1);
     context.strokeStyle = "rgba(255,255,255,.22)";
-    context.lineWidth = 7;
-    context.beginPath();
-    for (let index = 0; index < this.samples.length; index += 1) {
-      const point = this.samples[index];
-      const x = 95 + (point.x - this.mapCenterX) * this.mapScale;
-      const y = 95 + (point.z - this.mapCenterZ) * this.mapScale;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    }
+    context.lineWidth = 5.5;
     context.stroke();
     context.strokeStyle = "#f8f4df";
-    context.lineWidth = 3;
+    context.lineWidth = 2.5;
     context.stroke();
-    const finish = this.samples[this.samples.length - 1];
-    const finishX = 95 + (finish.x - this.mapCenterX) * this.mapScale;
-    const finishY = 95 + (finish.z - this.mapCenterZ) * this.mapScale;
-    context.fillStyle = "#ffffff";
-    context.fillRect(finishX - 4, finishY - 4, 8, 8);
+
+    // Re-stroke Suzuka's elevated crossover bridge with dark casing so the
+    // over/under figure-eight reads unambiguously at a glance.
+    if (this.bridgeRange) {
+      const [bStart, bEnd] = this.bridgeRange;
+      traceRange(bStart, bEnd);
+      context.strokeStyle = "rgba(7, 16, 24, 0.95)";
+      context.lineWidth = 7.5;
+      context.stroke();
+      context.strokeStyle = "#f8f4df";
+      context.lineWidth = 2.6;
+      context.stroke();
+    }
+
+    // Perpendicular start/finish bar + travel-direction chevron.
+    const start = this.samples[0];
+    const normal = this.normals[0];
+    const tangent = this.tangents[0];
+    const sx = toX(start);
+    const sy = toY(start);
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = 2.4;
+    context.beginPath();
+    context.moveTo(sx - normal.x * 6, sy - normal.z * 6);
+    context.lineTo(sx + normal.x * 6, sy + normal.z * 6);
+    context.stroke();
+
+    const tipX = sx + tangent.x * 11;
+    const tipY = sy + tangent.z * 11;
+    context.fillStyle = "#61e5e8";
+    context.beginPath();
+    context.moveTo(tipX, tipY);
+    context.lineTo(tipX - tangent.x * 5 + normal.x * 3.5, tipY - tangent.z * 5 + normal.z * 3.5);
+    context.lineTo(tipX - tangent.x * 5 - normal.x * 3.5, tipY - tangent.z * 5 - normal.z * 3.5);
+    context.closePath();
+    context.fill();
+
     cache.drawn = true;
     cache.context.drawImage(cache.staticCanvas, 0, 0);
   }
@@ -269,7 +511,7 @@ export class Stage {
     const y = 95 + (current.z - this.mapCenterZ) * this.mapScale;
     cache.context.fillStyle = "#ffcc30";
     cache.context.beginPath();
-    cache.context.arc(x, y, 6, 0, Math.PI * 2);
+    cache.context.arc(x, y, 5.2, 0, Math.PI * 2);
     cache.context.fill();
   }
 
@@ -293,17 +535,9 @@ export class Stage {
   }
 
   private buildGround(): void {
-    const xs = this.samples.map((point) => point.x);
-    const zs = this.samples.map((point) => point.z);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minZ = Math.min(...zs);
-    const maxZ = Math.max(...zs);
-    const width = Math.max(2400, maxX - minX + 900);
-    const depth = Math.max(1800, maxZ - minZ + 900);
-    const ground = new Mesh(new PlaneGeometry(width, depth), this.silverstoneMaterials.grass);
+    const ground = new Mesh(new PlaneGeometry(this.groundWidth, this.groundDepth), this.silverstoneMaterials.grass);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
+    ground.position.set(this.mapCenterX, -0.1, this.mapCenterZ);
     ground.receiveShadow = true;
     this.root.add(ground);
   }
@@ -314,17 +548,24 @@ export class Stage {
       roughness: 1,
       side: DoubleSide,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
+    const count = this.renderSamples.length - 1;
+    let totalDistance = 0;
+    for (let i = 1; i <= count; i++) totalDistance += this.renderSamples[i].distanceTo(this.renderSamples[i - 1]);
+    const decalRepeats = Math.max(1, Math.round(totalDistance / 58));
+
     const makeStrip = (innerOffset: number, outerOffset: number, yOffset: number, surface: MeshStandardMaterial): Mesh => {
       const positions: number[] = [];
       const uvs: number[] = [];
       const indices: number[] = [];
       const asphalt = surface === this.silverstoneMaterials.asphalt;
       const rubber = surface === this.silverstoneMaterials.decal;
+      const edgeBand = !asphalt && !rubber;
       let distance = 0;
-      const count = this.renderSamples.length - 1;
+      const valid: boolean[] = new Array(count + 1).fill(true);
+
       for (let i = 0; i <= count; i++) {
         const p = this.renderSamples[i];
         if (i > 0) distance += p.distanceTo(this.renderSamples[i - 1]);
@@ -333,17 +574,23 @@ export class Stage {
         const prev = this.renderNormals[(i + count - 46) % count];
         const next = this.renderNormals[(i + 46) % count];
         const bias = rubber ? Math.tanh((next.x * prev.z - next.z * prev.x) * 1.5) * -8 : 0;
+        if (edgeBand) {
+          const dir = outerOffset + innerOffset > 0 ? 1 : 0;
+          const lim = dir === 1 ? right : left;
+          if (lim < this.roadWidth) valid[i] = false;
+        }
         for (const offset of [innerOffset, outerOffset]) {
           const width = asphalt ? offset : Math.max(-left, Math.min(right, offset + bias));
-          const x = p.x + n.x * width,
-            z = p.z + n.z * width;
+          const x = p.x + n.x * width;
+          const z = p.z + n.z * width;
           positions.push(x, p.y + yOffset, z);
           // Project the aggregate in world space so even very sharp bends
           // share the same texel density and have no seams at the lap join.
           if (asphalt) uvs.push(x / 28, z / 28);
+          else if (rubber) uvs.push((distance / totalDistance) * decalRepeats, offset === innerOffset ? 0 : 1);
           else uvs.push(distance / 58, offset === innerOffset ? 0 : 1);
         }
-        if (i === 0) continue;
+        if (i === 0 || !valid[i] || !valid[i - 1]) continue;
         const base = (i - 1) * 2;
         for (const [j, k, l] of [
           [base, base + 1, base + 2],
@@ -353,7 +600,6 @@ export class Stage {
           const dz = positions[k * 3 + 2] - positions[j * 3 + 2];
           const area = dz * (positions[l * 3] - positions[j * 3]) - dx * (positions[l * 3 + 2] - positions[j * 3 + 2]);
           if (area > 0) indices.push(j, k, l);
-          else if (asphalt) indices.push(j, l, k);
         }
       }
       const geometry = new BufferGeometry();
@@ -376,35 +622,61 @@ export class Stage {
   }
 
   private buildBanks(): void {
-    // Match the exact shoulder vertices. On the inside of a tight turn the
-    // grass must end before the next strip of asphalt starts.
-    const positions: number[] = [],
-      indices: number[] = [];
-    for (const side of [-1, 1]) {
+    // Match the exact shoulder vertices and ground-grass texture so banks blend
+    // seamlessly into the infield without undercut folds or pit-lane z-fighting.
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const [bStart, bEnd] = this.bridgeRange ?? [560, 610];
+    const bridgeStart = bStart * 4;
+    const bridgeEnd = bEnd * 4;
+    const uvScaleX = 60 / this.groundWidth;
+    const uvScaleZ = 45 / this.groundDepth;
+    const footProbe = new Vector3();
+
+    for (const side of [-1, 1] as const) {
+      let prevValid = false;
       for (let i = 0; i < this.renderSamples.length; i++) {
         const p = this.renderSamples[i];
         const n = this.renderNormals[i];
         const limit = this.vergeLimits[i][side > 0 ? 1 : 0];
+        const isBridge = i > bridgeStart && i <= bridgeEnd;
+        // Skip the right-side bank across the pit-lane tarmac apron so the grass
+        // skirt never z-fights with the pit-lane surface.
+        const isPitApron = side === 1 && i <= 36 * 4;
+        const valid = !isBridge && !isPitApron && limit >= 14.1 && p.y >= -0.05;
+
         const edge = Math.min(16.99, limit);
-        const outer = Math.min(limit, 23 + Math.max(p.y, 0));
-        const foot = p.clone().addScaledVector(n, outer * side);
+        const nominalOuter = Math.min(limit, 23 + Math.max(p.y, 0));
+        // Continuously clamp outer and mid offsets against same-level track
+        // clearance so banks stay monotonic (edge <= mid <= foot) and never fold.
+        footProbe.copy(p).addScaledVector(n, nominalOuter * side);
+        const clearance = this.trackClearance(footProbe, Math.round(i / 4), 45, 3.8);
+        const safeOuter = clearance < 18 ? Math.max(edge, nominalOuter - (18 - clearance)) : nominalOuter;
+        const mid = Math.min(Math.min(19.2, limit), safeOuter);
         const base = positions.length / 3;
         for (const [offset, height] of [
           [edge, p.y + 0.052],
-          [Math.min(19.2, limit), p.y + 0.02],
-          [this.trackClearance(foot, Math.round(i / 4)) < 18 ? edge : outer, -0.23],
+          [mid, p.y + 0.02],
+          [safeOuter, -0.14],
         ]) {
-          positions.push(p.x + n.x * offset * side, height, p.z + n.z * offset * side);
+          const x = p.x + n.x * offset * side;
+          const z = p.z + n.z * offset * side;
+          positions.push(x, height, z);
+          uvs.push((x - this.mapCenterX) * uvScaleX + 30, (this.mapCenterZ - z) * uvScaleZ + 22.5);
         }
-        if (i === 0 || (i > 560 * 4 && i < 610 * 4) || limit < 14.1 || p.y < -0.08) continue;
-        for (const v of [base, base + 1]) indices.push(v - 3, v - 2, v, v, v - 2, v + 1);
+        if (i > 0 && valid && prevValid) {
+          for (const v of [base, base + 1]) indices.push(v - 3, v - 2, v, v, v - 2, v + 1);
+        }
+        prevValid = valid;
       }
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const bank = new Mesh(geometry, new MeshStandardMaterial({ color: 0x66823e, side: DoubleSide }));
+    const bank = new Mesh(geometry, this.silverstoneMaterials.grass);
     bank.receiveShadow = true;
     this.root.add(bank);
   }
@@ -412,31 +684,26 @@ export class Stage {
   private buildSuzukaCrossover(): void {
     const railMaterial = new MeshStandardMaterial({ color: 0xc2cbd0, roughness: 0.55, metalness: 0.32, side: DoubleSide });
     const undersideMaterial = new MeshStandardMaterial({ color: 0x303b43, roughness: 0.8, metalness: 0.1, side: DoubleSide });
-    const bridgeStart = 560 * 4;
-    const bridgeEnd = 610 * 4;
+    const abutmentMaterial = new MeshStandardMaterial({ color: 0x7c868d, roughness: 0.85, metalness: 0.05, side: DoubleSide });
+    const [bStart, bEnd] = this.bridgeRange ?? [560, 610];
+    const bridgeStart = bStart * 4;
+    const bridgeEnd = bEnd * 4;
     const undersidePositions: number[] = [];
     const undersideIndices: number[] = [];
 
     // The road ribbon already provides the bridge deck. Add one continuous
-    // underside below it instead of overlapping boxes, which protruded through
-    // the sloped asphalt. This range isolates the west-straight crossover and
-    // deliberately excludes the naturally elevated Esses.
+    // underside seated flush beneath the asphalt/shoulders (y + 0.072).
     for (let index = bridgeStart; index <= bridgeEnd; index += 1) {
       const point = this.renderSamples[index];
       const normal = this.renderNormals[index];
-      for (const side of [-1, 1]) {
-        undersidePositions.push(
-          point.x + normal.x * side * (this.roadWidth + 3),
-          point.y - 0.42,
-          point.z + normal.z * side * (this.roadWidth + 3),
-        );
+      const [limL, limR] = this.vergeLimits[index];
+      const offL = Math.min(this.roadWidth + 3, limL);
+      const offR = Math.min(this.roadWidth + 3, limR);
+      for (const offset of [-offL, offR]) {
+        undersidePositions.push(point.x + normal.x * offset, point.y - 0.42, point.z + normal.z * offset);
       }
-      for (const side of [-1, 1]) {
-        undersidePositions.push(
-          point.x + normal.x * side * (this.roadWidth + 3),
-          point.y + 0.02,
-          point.z + normal.z * side * (this.roadWidth + 3),
-        );
+      for (const offset of [-offL, offR]) {
+        undersidePositions.push(point.x + normal.x * offset, point.y + 0.072, point.z + normal.z * offset);
       }
       if (index < bridgeEnd) {
         const base = (index - bridgeStart) * 4;
@@ -475,15 +742,61 @@ export class Stage {
     underside.receiveShadow = true;
     this.root.add(underside);
 
-    for (const side of [-1, 1]) {
+    // Seal both hollow embankment ends with solid concrete bridge abutments.
+    const abutmentPositions: number[] = [];
+    const abutmentIndices: number[] = [];
+    for (const [endIdx, dir] of [
+      [bridgeStart, -1],
+      [bridgeEnd, 1],
+    ] as const) {
+      const point = this.renderSamples[endIdx];
+      const normal = this.renderNormals[endIdx];
+      const tangent = this.curve.getTangentAt(endIdx / 2800).normalize();
+      const halfW = this.roadWidth + 3.2;
+      const topY = point.y + 0.04;
+      const botY = -0.25;
+      const backShift = dir * 2.4;
+      const base = abutmentPositions.length / 3;
+      for (const along of [0, backShift]) {
+        for (const side of [-1, 1]) {
+          for (const y of [botY, topY]) {
+            abutmentPositions.push(
+              point.x + normal.x * side * halfW + tangent.x * along,
+              y,
+              point.z + normal.z * side * halfW + tangent.z * along,
+            );
+          }
+        }
+      }
+      // Front face, back face, left/right wing walls, and top cap.
+      abutmentIndices.push(
+        base + 0, base + 2, base + 1, base + 1, base + 2, base + 3,
+        base + 4, base + 5, base + 6, base + 5, base + 7, base + 6,
+        base + 0, base + 1, base + 4, base + 1, base + 5, base + 4,
+        base + 2, base + 6, base + 3, base + 3, base + 6, base + 7,
+        base + 1, base + 3, base + 5, base + 3, base + 7, base + 5,
+      );
+    }
+    const abutmentGeometry = new BufferGeometry();
+    abutmentGeometry.setAttribute("position", new BufferAttribute(new Float32Array(abutmentPositions), 3));
+    abutmentGeometry.setIndex(abutmentIndices);
+    abutmentGeometry.computeVertexNormals();
+    const abutments = new Mesh(abutmentGeometry, abutmentMaterial);
+    abutments.castShadow = true;
+    abutments.receiveShadow = true;
+    this.root.add(abutments);
+
+    for (const side of [-1, 1] as const) {
       const railPositions: number[] = [];
       const railIndices: number[] = [];
       for (let index = bridgeStart; index <= bridgeEnd; index += 1) {
         const point = this.renderSamples[index];
         const normal = this.renderNormals[index];
-        const x = point.x + normal.x * side * (this.roadWidth + 1.6);
-        const z = point.z + normal.z * side * (this.roadWidth + 1.6);
-        railPositions.push(x, point.y + 0.12, z, x, point.y + 1.35, z);
+        const limit = this.vergeLimits[index][side > 0 ? 1 : 0];
+        const offset = Math.min(this.roadWidth + 1.6, limit) * side;
+        const x = point.x + normal.x * offset;
+        const z = point.z + normal.z * offset;
+        railPositions.push(x, point.y + 0.07, z, x, point.y + 1.35, z);
         if (index < bridgeEnd) {
           const base = (index - bridgeStart) * 2;
           railIndices.push(base, base + 2, base + 1, base + 2, base + 3, base + 1);
@@ -500,6 +813,8 @@ export class Stage {
   }
 
   private buildFormulaDetails(): void {
+    const kerbMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: DoubleSide });
+
     const buildDetailStrip = (
       start: number,
       end: number,
@@ -517,15 +832,18 @@ export class Stage {
       const palette = colors.map((color) => new Color(color));
       const width = Math.max(1, Math.abs(outerOffset - innerOffset));
       let distance = 0;
+      const minRequiredLimit = Math.abs(innerOffset);
       // Separate faces preserve hard paint boundaries instead of interpolating
       // red into white. Stripe lengths are measured in world units.
       for (let index = start * 4; index < end * 4; index += 1) {
         const p = this.renderSamples[index];
         const q = this.renderSamples[index + 1];
-        const direction = outerOffset > 0 ? 1 : 0;
-        if (Math.min(this.vergeLimits[index][direction], this.vergeLimits[index + 1][direction]) < Math.abs(innerOffset))
-          continue;
         const length = p.distanceTo(q);
+        const direction = outerOffset > 0 ? 1 : 0;
+        if (Math.min(this.vergeLimits[index][direction], this.vergeLimits[index + 1][direction]) < minRequiredLimit) {
+          distance += length;
+          continue;
+        }
         let from = 0;
         while (from < length - 1e-8) {
           const stripe = Math.floor((distance + from + 1e-7) / stripeLength);
@@ -535,7 +853,7 @@ export class Stage {
           for (const along of [from, to]) {
             const t = along / length;
             const point = p.clone().lerp(q, t);
-            const normal = this.renderNormals[index].clone().lerp(this.renderNormals[index + 1], t);
+            const normal = this.renderNormals[index].clone().lerp(this.renderNormals[index + 1], t).normalize();
             const limit = this.vergeLimits[index][direction] * (1 - t) + this.vergeLimits[index + 1][direction] * t;
             const inner = normal.clone().multiplyScalar(innerOffset);
             const outer = normal.multiplyScalar(Math.sign(outerOffset) * Math.min(limit, Math.abs(outerOffset)));
@@ -566,58 +884,17 @@ export class Stage {
       geometry.setAttribute("color", new BufferAttribute(new Float32Array(vertexColors), 3));
       geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
       geometry.computeVertexNormals();
-      const mesh = new Mesh(
-        geometry,
-        surface ?? new MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: DoubleSide }),
-      );
+      const mesh = new Mesh(geometry, surface ?? kerbMaterial);
       mesh.receiveShadow = true;
       return mesh;
     };
 
-    // Kerbs are limited to braking zones and apexes, like the real circuit.
-    // Smooth ribbons remove the overlaps and gaps caused by individual boxes.
-    const kerbRuns: ReadonlyArray<readonly [number, number, -1 | 1]> =
-      this.id === "suzuka"
-        ? [
-            [35, 66, -1],
-            [67, 92, -1],
-            [102, 124, 1],
-            [125, 147, -1],
-            [148, 171, 1],
-            [173, 196, -1],
-            [199, 222, 1],
-            [235, 261, -1],
-            [268, 292, 1],
-            [309, 336, -1],
-            [350, 379, 1],
-            [396, 432, -1],
-            [433, 470, -1],
-            [480, 510, 1],
-            [575, 611, -1],
-            [625, 650, 1],
-            [651, 670, -1],
-            [671, 690, 1],
-          ]
-        : [
-            [42, 74, -1],
-            [82, 112, 1],
-            [126, 157, -1],
-            [165, 194, 1],
-            [218, 252, -1],
-            [273, 306, 1],
-            [326, 360, -1],
-            [374, 411, 1],
-            [430, 466, -1],
-            [485, 520, 1],
-            [538, 576, -1],
-            [590, 625, 1],
-            [642, 680, -1],
-          ];
-    kerbRuns.forEach(([start, end, side]) => {
+    // Kerbs are limited to braking zones, apexes, and corner exits.
+    this.kerbRuns.forEach(([start, end, side]) => {
       const inside = this.roadWidth * side;
       const outside = (this.roadWidth + 2.15) * side;
-      const runoffInside = (this.roadWidth + 2.1) * side;
-      const runoffOutside = (this.roadWidth + (this.id === "suzuka" ? 5.2 : 7.5)) * side;
+      const runoffInside = (this.roadWidth + 2.15) * side;
+      const runoffOutside = (this.roadWidth + (this.id === "suzuka" ? 5.0 : 7.5)) * side;
       const runoffColors = this.id === "suzuka" ? [0x737a77, 0x68726c] : [0x59736a, 0x607a70];
       const runoffSurface = this.silverstoneMaterials.runoff;
       this.root.add(buildDetailStrip(start, end, runoffInside, runoffOutside, 0.085, runoffColors, 10, runoffSurface));
@@ -625,12 +902,18 @@ export class Stage {
       // Low bevels give the kerbs a clear silhouette without blocky steps.
       const bevelInside = inside + side * 0.3;
       const bevelOutside = outside - side * 0.3;
-      this.root.add(buildDetailStrip(start, end, inside, bevelInside, 0.095, paint, 4, undefined, 0.2));
-      this.root.add(buildDetailStrip(start, end, bevelInside, bevelOutside, 0.2, paint, 4));
-      this.root.add(buildDetailStrip(start, end, bevelOutside, outside, 0.2, paint, 4, undefined, 0.085));
+      this.root.add(buildDetailStrip(start, end, inside, bevelInside, 0.098, paint, 4, kerbMaterial, 0.2));
+      this.root.add(buildDetailStrip(start, end, bevelInside, bevelOutside, 0.2, paint, 4, kerbMaterial));
+      this.root.add(buildDetailStrip(start, end, bevelOutside, outside, 0.2, paint, 4, kerbMaterial, 0.088));
     });
 
-    const lineMaterial = new MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.82 });
+    const lineMaterial = new MeshStandardMaterial({
+      color: 0xf4f1e8,
+      roughness: 0.82,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
     const startPoint = this.samples[0];
     const startNormal = this.normals[0];
     const finishColumns = 56;

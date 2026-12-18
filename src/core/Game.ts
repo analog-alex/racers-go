@@ -107,7 +107,9 @@ export class Game {
   private paused = false;
   private disposed = false;
   private progressIndex = 0;
+  private lapTravelIndex = 0;
   private nearestIndex = 0;
+  private currentSlope = 0;
   private checkpoint = 0;
   private countdown = 3.8;
   private offCourseTime = 0;
@@ -135,7 +137,7 @@ export class Game {
     this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
     this.scene.environmentIntensity = .68;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
-    this.scene.fog = new FogExp2(0xbfd2db, 0.00176);
+    this.scene.fog = new FogExp2(0xbfd2db, circuit.id === "suzuka" ? 0.00105 : 0.00176);
     this.scene.add(this.stage.root, this.car.root);
     this.car.root.position.copy(this.startPose.position);
     this.car.root.rotation.y = this.heading;
@@ -279,7 +281,7 @@ export class Game {
       : 0;
     const braking = this.input.isDownCode("Space");
     this.stage.nearestInto(this.car.root.position, this.nearestIndex, this.nearest);
-    const offroad = Math.abs(this.nearest.side) > this.stage.roadWidth - 0.7;
+    const offroad = this.stage.surfaceGrip(this.nearest.index, this.nearest.side) < 0.7;
     const steerRate = braking ? 10 : 8.5;
     this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * dt));
     this.dynamicsInput.dt = dt;
@@ -300,17 +302,46 @@ export class Game {
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
     this.car.root.position.addScaledVector(this.formulaDynamics.velocity, dt);
 
+    const prevIndex = this.nearestIndex;
     this.stage.nearestInto(this.car.root.position, this.nearest.index, this.updatedNearest);
+    // Keep the car physically contained inside the perimeter walls and bridge rails.
+    const wallLimit = this.stage.barrierOffset(this.updatedNearest.index, this.updatedNearest.side) - 1.15;
+    if (Math.abs(this.updatedNearest.side) > wallLimit) {
+      const sideSign = Math.sign(this.updatedNearest.side);
+      const clampedSide = sideSign * wallLimit;
+      const push = clampedSide - this.updatedNearest.side;
+      const normal = this.stage.normal(this.updatedNearest.index);
+      this.car.root.position.x += normal.x * push;
+      this.car.root.position.z += normal.z * push;
+      const outward = this.formulaDynamics.velocity.x * normal.x * sideSign + this.formulaDynamics.velocity.z * normal.z * sideSign;
+      if (outward > 0) {
+        this.formulaDynamics.velocity.x -= normal.x * sideSign * outward;
+        this.formulaDynamics.velocity.z -= normal.z * sideSign * outward;
+      }
+      this.formulaDynamics.velocity.multiplyScalar(0.92);
+      this.speed = this.formulaDynamics.velocity.dot(this.forward);
+      this.updatedNearest.side = clampedSide;
+      this.updatedNearest.distance = wallLimit;
+    }
+
+    const sampleCount = this.stage.samples.length - 1;
+    let indexDelta = this.updatedNearest.index - prevIndex;
+    if (indexDelta > sampleCount / 2) indexDelta -= sampleCount;
+    else if (indexDelta < -sampleCount / 2) indexDelta += sampleCount;
     this.nearestIndex = this.updatedNearest.index;
-    if (this.updatedNearest.index > this.progressIndex - 8) this.progressIndex = Math.max(this.progressIndex, this.updatedNearest.index);
-    this.car.root.position.y += (this.stage.roadHeight(this.updatedNearest.index) - this.car.root.position.y) * Math.min(1, dt * 12);
+    this.lapTravelIndex = Math.max(0, this.lapTravelIndex + indexDelta);
+    this.progressIndex = Math.min(sampleCount, Math.max(this.progressIndex, Math.round(this.lapTravelIndex)));
+
+    const surface = this.stage.roadSurfaceAt(this.car.root.position, this.nearestIndex);
+    this.currentSlope = surface.slope;
+    this.car.root.position.y = surface.height + 0.345;
     this.car.root.rotation.y = this.heading;
     this.updateSun();
-    const position = this.car.root.position;
-    const axis = this.stage.tangent(this.nearestIndex);
-    const origin = this.stage.samples[this.nearestIndex];
-    const along = (position.x - origin.x) * axis.x + (position.z - origin.z) * axis.z;
-    this.car.align(origin.y + .075 + along * axis.y, Math.asin(axis.y), this.heading - Math.atan2(-axis.x, -axis.z));
+    this.car.align(
+      surface.height,
+      surface.slope,
+      this.heading - Math.atan2(-surface.tangent.x, -surface.tangent.z),
+    );
     this.feedback.longitudinalG = this.longitudinalG;
     this.feedback.lateralG = this.lateralG;
     this.feedback.slipAngle = this.slipAngle;
@@ -319,9 +350,10 @@ export class Game {
     this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
 
     if (this.raceStarted) this.elapsed += dt;
-    const progress = this.progressIndex / (this.stage.samples.length - 1);
-    this.updateCheckpoints(this.updatedNearest.index);
-    const lookAhead = Math.min(this.stage.samples.length - 1, this.updatedNearest.index + 22);
+    const progress = this.progressIndex / sampleCount;
+    this.updateCheckpoints();
+    const lookStep = this.stage.uniformSpacing ? 10 : 22;
+    const lookAhead = (this.updatedNearest.index + lookStep) % sampleCount;
     const lookTangent = this.stage.tangent(lookAhead);
     const currentTangent = this.stage.tangent(this.updatedNearest.index);
     const turn = lookTangent.z * currentTangent.x - lookTangent.x * currentTangent.z;
@@ -352,16 +384,25 @@ export class Game {
     this.checkFailure(dt, this.updatedNearest.distance, progress);
   }
 
-  private updateCheckpoints(nearestIndex: number): void {
+  private updateCheckpoints(): void {
     const targetIndex = this.stage.checkpointIndices[this.checkpoint];
     const target = this.stage.checkpoints[this.checkpoint];
     if (targetIndex === undefined || !target) return;
-    const gateRadius = this.stage.roadWidth + 5;
-    if (nearestIndex >= targetIndex - 2 && this.car.root.position.distanceTo(target) <= gateRadius) {
-      this.checkpoint += 1;
-      if (this.checkpoint < this.stage.checkpointIndices.length) {
-        this.audio.split(this.checkpoint);
+    const isFinish = this.checkpoint === this.stage.checkpointIndices.length - 1;
+    if (isFinish) {
+      const sampleCount = this.stage.samples.length - 1;
+      const finishTangent = this.stage.tangent(0);
+      const alongFinish =
+        (this.car.root.position.x - target.x) * finishTangent.x +
+        (this.car.root.position.z - target.z) * finishTangent.z;
+      if (this.lapTravelIndex >= sampleCount - 2 && alongFinish >= 0) {
+        this.checkpoint += 1;
       }
+      return;
+    }
+    if (this.lapTravelIndex >= targetIndex && Math.abs(this.updatedNearest.side) <= this.stage.roadWidth + 24) {
+      this.checkpoint += 1;
+      this.audio.split(this.checkpoint);
     }
   }
 
@@ -435,7 +476,7 @@ export class Game {
     const follow = snap ? 1 : 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
     this.camera.position.lerp(this.cameraGoal, follow);
     this.lookGoal.copy(this.car.root.position).addScaledVector(this.forward, 10.5);
-    this.lookGoal.y -= 1.07;
+    this.lookGoal.y += Math.sin(this.currentSlope) * 6.5 - 1.07;
     this.camera.lookAt(this.lookGoal);
     this.camera.rotateZ(-this.lateralG * 0.0035);
     const targetFov = 55 + speedEffect * 9;

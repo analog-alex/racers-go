@@ -78,8 +78,12 @@ export class HUD {
     this.progressLabel.textContent = "Lap";
     this.surfaceLabel.textContent = "Tyres";
     required<HTMLElement>("#surface").textContent = "SOFT";
+    this.surface.classList.remove("danger");
+    this.drsStatus.classList.remove("armed");
+    this.drsStatus.textContent = "OFF";
+    this.setCountdown("");
     const stored = Number(localStorage.getItem(`${stage.id}-best`));
-    if (stored > 0) this.best.textContent = formatTime(stored);
+    this.best.textContent = stored > 0 ? formatTime(stored) : "--:--.---";
     this.stage.drawMinimap(this.minimap, 0);
   }
 
@@ -153,10 +157,12 @@ export class HUD {
         light.classList.toggle("limit", active && lightRatio > 0.92);
       }
     }
-    const severity = Math.max(1, 6 - Math.floor(Math.abs(data.turn) * 42));
-    const arrow = data.turn > 0.015 ? "↱" : data.turn < -0.015 ? "↰" : "▲";
-    const cornerValue = Math.abs(data.turn) < 0.008 ? "FLAT" : String(severity);
-    const cornerSpeed = String(Math.max(30, Math.round(120 - Math.abs(data.turn) * 2600)));
+    const absTurn = Math.abs(data.turn);
+    const flat = absTurn < 0.08;
+    const severity = Math.max(1, Math.min(6, 7 - Math.ceil(absTurn * 6.5)));
+    const arrow = flat ? "▲" : data.turn > 0 ? "↱" : "↰";
+    const cornerValue = flat ? "FLAT" : String(severity);
+    const cornerSpeed = String(flat ? 310 : Math.max(70, Math.round(305 - absTurn * 240)));
     if (arrow !== this.lastCornerArrow) {
       this.lastCornerArrow = arrow;
       if (this.cornerArrow) this.cornerArrow.textContent = arrow;
