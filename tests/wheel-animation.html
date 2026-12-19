@@ -97,8 +97,13 @@ for(const definition of Object.values(CARS)){
   assert(end.distanceTo(gearbox)<.005,'Shaft disconnected from gearbox');
  }
  const hinge=a.chassis.getObjectByName('DRS hinge');
- let triangles=0;
- hinge.traverse(part=>{if(part.isMesh&&!part.material.map)triangles+=part.geometry.index.count/3});
+ let triangles=0,prints=0;
+ hinge.traverse(part=>{
+  if(!part.isMesh)return;
+  triangles+=part.geometry.index.count/3;
+  if(part.material.map)prints++;
+ });
+ assert(prints===1,'The rear sponsor must move with the DRS flap');
  assert(triangles===180,'Rear flap, back and trim must move together');
  const drs=new FormulaDynamics();
  const launch={...input,drive:1,braking:0,drs:true};

@@ -10,7 +10,32 @@ interface CarPart {
   translation: number[];
 }
 
+const artwork = {
+  formula: ["crownwell", "Mavero", "KLYT", "Orsail"],
+  "retro-force": ["hartmere", "BRAMWICK", "OXREN", "Lunivo"],
+  "rosso-corsa": ["vespardi", "VANTELLI", "OCTARO", "Zivola"],
+  "silver-arc": ["eisenhardt", "VECTRAIL", "TQX", "nuvvi"],
+  "blue-shift": ["voltfox", "FIZZIQ", "bitloft", "KOVX"],
+};
+
 for (const car of Object.values(CARS)) {
+  test(car.name + " carries its badge and three embedded sponsor prints", async () => {
+    const bytes = await Bun.file("public/" + car.modelPath).arrayBuffer();
+    const length = new DataView(bytes).getUint32(12, true);
+    const glb = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length)));
+    const chassis = glb.nodes.find((part: CarPart) => part.name === "GEO-Chassis");
+    const prints = [];
+    for (const part of glb.meshes[chassis.mesh].primitives) {
+      const map = glb.materials[part.material].pbrMetallicRoughness.baseColorTexture;
+      if (!map) continue;
+      const image = glb.images[glb.textures[map.index].source];
+      expect(glb.bufferViews[image.bufferView].byteLength).toBeGreaterThan(0);
+      expect(glb.accessors[part.attributes.TEXCOORD_0].count).toBe(glb.accessors[part.attributes.POSITION].count);
+      prints.push(image.name);
+    }
+    expect(prints.sort()).toEqual(artwork[car.id].map(name => "Livery " + name).sort());
+  });
+
   test(car.name + " exports four independent wheel pivots on the road plane", async () => {
     const bytes = await Bun.file("public/" + car.modelPath).arrayBuffer();
     const header = new DataView(bytes);

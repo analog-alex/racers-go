@@ -6,12 +6,10 @@ import {
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
-  SRGBColorSpace,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
 import { rigRearWing } from "./RearWing";
-import { liveries } from "./Livery";
 import { mountHardware, paintTyre, rigSuspension, wheelDeflector, wheelHardware } from "./Wheels";
 import { HUBS, type Hub } from "../core/WheelDynamics";
 import type { VehicleFrame } from "../core/FormulaDynamics";
@@ -30,33 +28,15 @@ function template(car: CarDefinition): Promise<CarTemplate> {
   if (cached) return cached;
   const pending = new GLTFLoader().loadAsync(car.modelPath).then(({ scene }) => {
     scene.traverse((node) => {
-      if (node instanceof Mesh) node.castShadow = node.receiveShadow = true;
+      if (!(node instanceof Mesh)) return;
+      node.castShadow = node.receiveShadow = true;
+      if (node.material.map) node.material.map.anisotropy = 8;
     });
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 64;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = liveries[car.id].wingText;
-    ctx.font = "italic 1000 59px Arial, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      car.name.toUpperCase().replace("-", "–").split("").join(" "),
-      256,
-      canvas.height / 2,
-      490,
-    );
-    const map = new CanvasTexture(canvas);
-    map.colorSpace = SRGBColorSpace;
-    const lettering = new Mesh(
-      new PlaneGeometry(1, 0.125),
-      new MeshStandardMaterial({ map, transparent: true, depthWrite: false }),
-    );
-    lettering.position.set(0, 0.919, 2.499);
-    rigRearWing(scene.getObjectByName("GEO-Chassis")!, lettering);
+    const chassis = scene.getObjectByName("GEO-Chassis")!;
+    rigRearWing(chassis);
     const front = scene.getObjectByName("GEO-FrontR")!;
     const rear = scene.getObjectByName("GEO-RearR")!;
-    rigSuspension(scene.getObjectByName("GEO-Chassis")!, front.position.z, rear.position.z);
+    rigSuspension(chassis, front.position.z, rear.position.z);
     return { scene, deflector: wheelDeflector(front.userData.radius), hardware: wheelHardware(front, rear) };
   });
   templates.set(car.modelPath, pending);
