@@ -1,4 +1,5 @@
-import { connectedPad, DEFAULT_CONTROLS, saveControls, type Input } from "../core/Input";
+import { isSwitchPro } from "../core/Controller";
+import { DEFAULT_CONTROLS, saveControls, type Input } from "../core/Input";
 
 export class ControlMenu {
   readonly dialog = document.querySelector<HTMLDialogElement>("#control-settings")!;
@@ -11,6 +12,8 @@ export class ControlMenu {
     bar: row.querySelector("b")!, value: row.querySelector("output")!,
   }));
   private readonly status = this.dialog.querySelector<HTMLElement>("#pad-status")!;
+  private readonly connectSwitch = this.dialog.querySelector<HTMLButtonElement>("#connect-switch")!;
+  private switchLayout = false;
   private animation = 0;
   private lastTime = 0;
   private previousButton = -1;
@@ -23,6 +26,12 @@ export class ControlMenu {
     this.dialog.addEventListener("close", () => {
       this.input.active = false;
       this.input.clear();
+    });
+    this.connectSwitch.addEventListener("click", async () => {
+      const controller = this.input.controller;
+      if (controller.selected) controller.disconnect();
+      else await controller.connect();
+      if (this.dialog.open) this.monitor.focus({ preventScroll: true });
     });
     this.devices.forEach(button => button.addEventListener("click", () => {
       this.input.settings.device = button.dataset.device === "controller" ? "controller" : "keyboard";
@@ -59,6 +68,7 @@ export class ControlMenu {
 
   private apply(): void {
     this.input.clear();
+    if (this.input.settings.device === "keyboard") this.input.controller.disconnect();
     saveControls(this.input.settings);
     this.sync();
   }
@@ -77,8 +87,14 @@ export class ControlMenu {
     document.querySelectorAll("[data-device-label]").forEach(label => {
       label.textContent = controller ? "Controller" : "Keyboard";
     });
+    this.updateLabels(controller, false);
+  }
+
+  private updateLabels(controller: boolean, switchLayout: boolean): void {
+    this.switchLayout = switchLayout;
     for (const { element, keyboard } of this.labels) {
-      element.textContent = controller ? element.dataset.pad! : keyboard;
+      const label = switchLayout ? element.dataset.switch ?? element.dataset.pad : element.dataset.pad;
+      element.textContent = controller ? label! : keyboard;
     }
   }
 
@@ -93,7 +109,11 @@ export class ControlMenu {
     if (!this.dialog.open && !controller) return;
     this.animation = requestAnimationFrame(this.pollMenu);
     if (!this.dialog.open && this.input.active) return; // Game owns the pad during a lap.
-    const pad = connectedPad();
+    const source = this.input.controller;
+    const result = source.read();
+    const pad = typeof result === "string" ? null : result;
+    const switchLayout = controller && (source.selected || (!!pad && isSwitchPro(pad.id)));
+    if (this.switchLayout !== switchLayout) this.updateLabels(controller, switchLayout);
     const button = pad ? pad.buttons.findIndex((b, i) => b.pressed && (i === 0 || i === 3 || (i >= 12 && i <= 15))) : -1;
     // A button press may expose the pad to the browser for the first time.
     // Don't let the connection gesture dismiss the live test panel.
@@ -103,7 +123,11 @@ export class ControlMenu {
     if (pressed) this.navigate(button);
     if (!this.dialog.open) return;
     if (controller) {
-      const message = pad ? "Connected · " + pad.id : "Connect a standard controller and press a button, or choose Keyboard.";
+      this.connectSwitch.hidden = !source.canConnect || (!!pad && !switchLayout);
+      this.connectSwitch.disabled = source.connecting;
+      const action = source.selected ? "Disconnect Switch Pro" : "Connect Switch Pro";
+      if (this.connectSwitch.textContent !== action) this.connectSwitch.textContent = action;
+      const message = typeof result === "string" ? result : "Connected · " + result.id;
       if (this.status.textContent !== message) this.status.textContent = message;
       this.status.classList.toggle("connected", !!pad);
     }
