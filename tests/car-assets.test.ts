@@ -18,11 +18,37 @@ const artwork = {
   "blue-shift": ["voltfox", "FIZZIQ", "bitloft", "KOVX"],
 };
 
+async function readModel(path: string) {
+  const bytes = await Bun.file("public/" + path).arrayBuffer();
+  const length = new DataView(bytes).getUint32(12, true);
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length)));
+}
+
+test("each team has distinct nose and sidepod geometry", async () => {
+  const cars = Object.values(CARS);
+  const noses = new Set<string>();
+  const pods = new Set<string>();
+  for (const car of cars) {
+    const glb = await readModel(car.modelPath);
+    const chassis = glb.nodes.find((part: CarPart) => part.name === "GEO-Chassis");
+    const [badge, sponsor] = artwork[car.id];
+    // The paint is projected onto the actual body panels. Compare their
+    // bounds at centimetre precision, ignoring colours, UVs and vertex order.
+    for (const part of glb.meshes[chassis.mesh].primitives) {
+      const material = glb.materials[part.material].name;
+      const { min, max } = glb.accessors[part.attributes.POSITION];
+      const bounds = [...min, ...max].map(value => Math.round(value * 100)).join();
+      if (material === "Livery " + badge) noses.add(bounds);
+      if (material === "Livery " + sponsor) pods.add(bounds);
+    }
+  }
+  expect(noses.size).toBe(cars.length);
+  expect(pods.size).toBe(cars.length);
+});
+
 for (const car of Object.values(CARS)) {
   test(car.name + " carries its badge and three embedded sponsor prints", async () => {
-    const bytes = await Bun.file("public/" + car.modelPath).arrayBuffer();
-    const length = new DataView(bytes).getUint32(12, true);
-    const glb = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, length)));
+    const glb = await readModel(car.modelPath);
     const chassis = glb.nodes.find((part: CarPart) => part.name === "GEO-Chassis");
     const prints = [];
     for (const part of glb.meshes[chassis.mesh].primitives) {

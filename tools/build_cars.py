@@ -118,7 +118,7 @@ def oval(c,size,mat):
     loft([(z-d*cos(a),x,w*sin(a),y-h*sin(a),y+h*sin(a))
           for a in [.01]+[i*pi/12 for i in range(1,12)]+[pi-.01]],mat,1)
 
-def wheel(side, front, pos, modern, alloy, rim_trim):
+def wheel(side, front, pos, modern, alloy, rim_trim, spokes):
     chassis = parts.copy()
     parts.clear()
     r = pos[1]
@@ -137,11 +137,11 @@ def wheel(side, front, pos, modern, alloy, rim_trim):
         lathe([(w,rim),(w+.002,rim),(w+.002,rim-.007),(w,rim-.007)],rim_trim)
     rod((-w*side,0,0),((w-.058)*side,0,0),rim-.019,carbon,32)
     rod(((w-.056)*side,0,0),((w-.05)*side,0,0),rim*.73,steel,28)
-    for i in range(10):
-        a = i*TAU/10
+    for i in range(spokes):
+        a = i*TAU/spokes
         rod(((w-.034)*side,.041*cos(a),.041*sin(a)),
             ((w-.014)*side,(rim-.008)*cos(a),(rim-.008)*sin(a)),
-            .015,alloy,6)
+            .15/spokes,alloy,6)
     rod(((w-.052)*side,0,0),(w*side,0,0),.059,carbon,16)
     rod((w*side,0,0),((w+.004)*side,0,0),.031,brake,8)
     for i in range(3):
@@ -154,33 +154,268 @@ def wheel(side, front, pos, modern, alloy, rim_trim):
     obj['radius'] = r
     parts.extend(chassis)
 
-def swept_sidepod(s,body,trim):
-    # High inlet, full shoulder and a steep ramp down to the rear floor.
-    pod = [(-.65,.49,.221,.335,.558),(-.54,.51,.269,.29,.611),(-.22,.54,.297,.218,.633),
-           (.16,.537,.309,.191,.616),(.48,.526,.298,.169,.523),(.82,.452,.254,.15,.369),
-           (1.21,.326,.194,.142,.296),(1.54,.26,.125,.176,.275)]
-    loft([(z,s*x,w,a,b) for z,x,w,a,b in pod],body,.42)
-    pod_mesh = parts[-1]
-    # Follow the shoulder's cross-section so the stripes wrap onto the top.
+# Sidepod stations from inlet to diffuser. Depth, centre, half width, sill, crown.
+pods = {
+    # Crownwell: broad flanks and a long, level deck.
+    'formula-car': [
+        (-.69,.502,.221,.287,.558),(-.58,.51,.266,.202,.595),(-.3,.515,.287,.15,.607),
+        (.13,.513,.294,.142,.609),(.59,.495,.278,.14,.56),(.91,.433,.235,.14,.472),
+        (1.22,.342,.185,.146,.35),(1.54,.27,.12,.17,.29)],
+    # Hartmere: a very shallow letterbox above a hollowed waist.
+    'retro-force': [
+        (-.55,.47,.168,.485,.596),(-.47,.485,.235,.34,.639),(-.26,.49,.263,.237,.648),
+        (.09,.482,.264,.198,.61),(.41,.463,.237,.17,.521),(.7,.39,.189,.16,.366),
+        (1.04,.308,.162,.148,.277),(1.54,.226,.103,.172,.252)],
+    # Vespardi: a short, rounded shoulder dropping into a low tail.
+    'rosso-corsa': [
+        (-.678,.512,.209,.286,.552),(-.569,.529,.261,.209,.607),(-.331,.543,.299,.156,.642),
+        (.054,.542,.323,.127,.639),(.341,.513,.312,.126,.565),(.61,.46,.255,.142,.414),
+        (1.09,.314,.181,.146,.28),(1.54,.251,.129,.169,.258)],
+    # Eisenhardt: flat facets, with a second kick up over the rear suspension.
+    'silver-arc': [
+        (-.75,.531,.214,.406,.567),(-.52,.535,.26,.282,.59),(-.202,.523,.278,.204,.594),
+        (.21,.502,.271,.161,.565),(.53,.472,.249,.136,.476),(.896,.416,.218,.14,.319),
+        (1.19,.34,.187,.213,.383),(1.57,.269,.139,.24,.347)],
+    # Voltfox: two high outboard ridges flanking sunken cooling channels.
+    'blue-shift': [
+        (-.715,.545,.233,.37,.571),(-.614,.551,.284,.288,.636),(-.226,.55,.311,.209,.668),
+        (.21,.547,.322,.162,.657),(.578,.526,.313,.141,.56),(.961,.451,.261,.14,.384),
+        (1.29,.341,.201,.152,.298),(1.61,.251,.132,.179,.256)],
+}
+
+def sidepod_shell(name,s,paint_id,trim,primary):
+    pod = pods[name]
+    power,undercut = {
+        'formula-car': (.44,.03), 'retro-force': (.52,.175), 'rosso-corsa': (.81,.04),
+        'silver-arc': (.31,.10), 'blue-shift': (.46,.115),
+    }[name]
+
+    def point(row,t,offset=0):
+        z,x,w,a,b = row
+        u,v = spow(cos(t),power),spow(sin(t),power)
+        # Displace the lower outside face inwards, leaving the inside attached.
+        inset = undercut * max(-v,0)**2 * (1+u)/2
+        y = (a+b)/2 + ((b-a)/2+offset)*v
+        if name == 'blue-shift':
+            y -= .32*(b-a)*max(0,v)**3*(1-u*u)**2
+        return s*(x+(w+offset)*u-inset),y,z
+
+    skin([[point(row,i*TAU/32) for i in range(32)] for row in pod],paint_id)
+    height,centre,length = {
+        'formula-car': (.355,.06,1.14), 'retro-force': (.391,.055,1.02),
+        'rosso-corsa': (.351,.008,1.12), 'silver-arc': (.352,.028,1.16),
+        'blue-shift': (.37,.055,1.18),
+    }[name]
+    project(parts[-1],primary,lambda z,nx,ny,nz: s*nx > .22 and -.60 < z < .87,
+            lambda x,y,z: (.5-s*(z-centre)/length,.5+(y-height+.059*z)/(length*.32)))
+
+    # Rolled lips follow each inlet's actual aperture.
+    z,x,w,a,b = pod[0]
+    h = b-a
+    lip = cobalt if paint_id == navy else trim
+    loft([(z-.021,s*x,w*.95,a+.04*h,b-.04*h),(z+.022,s*x,w*.98,a,b)],lip,power)
+    loft([(z-.026,s*x,w*.88,a+.135*h,b-.135*h),(z-.016,s*x,w*.88,a+.135*h,b-.135*h)],void,power)
+
     def stripe(mat,centres,widths):
         band = []
-        for (z,x,w,a,b),centre,width in zip(pod,centres,widths,strict=True):
-            angles = [centre+width*i/3 for i in range(-3,4)]
-            band.append([(s*(x+(w+offset)*cos(t)**.42), (a+b)/2+((b-a)/2+offset)*sin(t)**.42,z)
-                         for offset,arc in [(.004,angles),(-.008,reversed(angles))] for t in arc])
+        for row,t,width in zip(pod,centres,widths,strict=True):
+            angles = [t+width*i/4 for i in range(-4,5)]
+            band.append([point(row,angle,offset) for offset,arc in
+                         [(.004,angles),(-.009,reversed(angles))] for angle in arc])
         skin(band,mat)
-    if body == silver:
-        stripe(carbon,[.54]*8,[.045,.24,.31,.34,.33,.28,.16,.01])
-        stripe(trim,[.97]*8,[.03,.085,.085,.085,.085,.085,.06,.01])
-    elif body == navy:
-        crest = [.22,.33,.59,.83,1.06,1.22,1.29,1.31]
-        stripe(cobalt,crest,[.04,.23,.35,.37,.31,.21,.13,.01])
-        stripe(trim,[.10,.61,1.03,1.29,1.47,1.51,1.51,1.47],[.01,.035,.06,.07,.05,.03,.02,.01])
+
+    if paint_id == silver:
+        stripe(carbon,[.59]*8,[.05,.24,.31,.34,.33,.28,.16,.01])
+        stripe(trim,[1.03]*8,[.03,.085,.085,.085,.085,.085,.06,.01])
+    elif paint_id == navy:
+        stripe(cobalt,[.28,.39,.6,.81,1.02,1.21,1.29,1.31],[.05,.24,.36,.4,.35,.23,.13,.01])
+        stripe(trim,[.41,.7,1.04,1.31,1.46,1.51,1.51,1.47],[.01,.035,.06,.07,.05,.03,.02,.01])
+    elif paint_id == black:
+        stripe(trim,[.65,.52,.62,.49,.63,.77,.94,1.08],[.1,.19,.16,.065,.09,.13,.08,.01])
+        for i in range(3):
+            box((s*(.722+i*.038),.127,-.12),(.018,.122,.922),carbon,.008,.024)
+    elif paint_id == scarlet:
+        stripe(ivory,[1.09]*8,[.06,.22,.33,.32,.27,.15,.08,.01])
+        stripe(trim,[.68]*8,[.04,.055,.055,.055,.05,.04,.03,.01])
     else:
-        stripe(trim,[pi/4]*8,[.04,.29,.48,.54,.45,.31,.14,.01])
-    for i in range(6):
-        box((.532*s,.61-i*.016,.18+i*.055),(.176,.018,.033),carbon,.006,.28)
-    return pod_mesh
+        stripe(trim,[.69]*8,[.06,.1,.11,.11,.11,.1,.09,.02])
+
+    # Cooling slots laid across the deck between the same two shoulder rings.
+    count = {'formula-car':8,'retro-force':3,'rosso-corsa':5,'silver-arc':4,'blue-shift':0}[name]
+    angles = [1.26,1.45,pi/2,1.7,1.83]
+    deck = [(Vector(point(pod[3],t,.009)), Vector(point(pod[4],t,.009))) for t in angles]
+    for i in range(count):
+        verts = [a.lerp(b,(i+f)/count) for a,b in deck for f in (.15,.68)]
+        mesh(verts,[(j,j+1,j+3,j+2) for j in range(0,len(verts)-2,2)],void)
+
+# Each Baku profile has two chains of (depth, height) pairs. The first
+# chain also defines the coloured piping along the exposed upper edge.
+front_profiles = {
+    'formula-car': (
+        [(-2.66,0.164), (-2.56,0.237), (-2.42,0.247), (-2.36,0.304), (-2.09,0.304)],
+        [(-2.09,0.115), (-2.18,0.059), (-2.66,0.059)]),
+    'retro-force': (
+        [(-2.54,0.129), (-2.31,0.188), (-2.12,0.354), (-2.05,0.354)],
+        [(-2.07,0.144), (-2.16,0.06), (-2.57,0.06)]),
+    'rosso-corsa': (
+        [(-2.62,0.147), (-2.48,0.195), (-2.34,0.294), (-2.2,0.341), (-2.065,0.346)],
+        [(-2.08,0.255), (-2.26,0.056), (-2.66,0.056)]),
+    'silver-arc': (
+        [(-2.67,0.11), (-2.36,0.259), (-2.04,0.281)],
+        [(-2.1,0.165), (-2.13,0.055), (-2.67,0.055)]),
+    'blue-shift': (
+        [(-2.58,0.156), (-2.43,0.216), (-2.38,0.365), (-2.12,0.405), (-2.19,0.275), (-2.05,0.297)],
+        [(-2.12,0.053), (-2.66,0.053)]),
+}
+
+rear_profiles = {
+    'formula-car': (
+        [(1.88,0.887), (2.02,1.032), (2.49,1.032)],
+        [(2.49,0.562), (2.24,0.562), (2.13,0.49), (1.98,0.49), (1.88,0.585)]),
+    'retro-force': (
+        [(1.97,0.865), (2.11,1.025), (2.485,1.025)],
+        [(2.485,0.525), (2.41,0.502), (2.29,0.58), (2.16,0.645), (1.85,0.64)]),
+    'rosso-corsa': (
+        [(1.94,0.838), (2.04,0.958), (2.17,1.022), (2.48,1.022)],
+        [(2.48,0.575), (2.26,0.54), (2.05,0.572), (1.89,0.68)]),
+    'silver-arc': (
+        [(1.99,1.025), (2.485,1.025)],
+        [(2.485,0.893), (2.43,0.87), (2.485,0.743), (2.485,0.533), (2.33,0.473), (1.82,0.555)]),
+    'blue-shift': (
+        [(1.95,0.9), (2.16,1.03), (2.49,1.03)],
+        [(2.45,0.822), (2.49,0.547), (2.38,0.502), (2.11,0.632), (1.975,0.582), (1.81,0.66)]),
+}
+
+fin_profiles = {
+    'formula-car': (
+        [(0.385,1.018), (0.72,1.018), (0.74,0.956), (1.04,0.956), (1.07,0.864), (1.32,0.864), (1.34,0.775), (1.53,0.775)],
+        [(1.61,0.515), (0.45,0.7)]),
+    'retro-force': (
+        [(0.38,1.035), (0.55,1.025), (0.84,0.916), (1.12,0.76), (1.52,0.59), (1.69,0.504)],
+        [(0.5,0.68)]),
+    'rosso-corsa': (
+        [(0.412,1.025), (0.81,0.975), (1.21,0.906), (1.55,0.85)],
+        [(1.505,0.764), (1.23,0.752), (1.24,0.556), (0.57,0.64)]),
+    'silver-arc': (
+        [(0.42,1.04), (0.75,1.033), (1.78,0.955)],
+        [(1.45,0.547), (0.5,0.6)]),
+    'blue-shift': (
+        [(0.415,1.04), (0.68,1.03), (1.58,0.782), (1.27,0.745)],
+        [(1.45,0.583), (1.24,0.54), (0.55,0.658)]),
+}
+
+def plate(x,width,outline,mat):
+    skin([[(x+dx,y,z) for z,y in outline] for dx in (-width/2,width/2)],mat,False)
+
+def edged_plate(x,width,profile,base,trim):
+    edge,lower = profile
+    plate(x,width,edge+lower,base)
+    radius = min(width/2+.001,.018)
+    for (z,y),(zz,yy) in zip(edge,edge[1:]):
+        rod((x,y,z),(x,yy,zz),radius,trim)
+
+def front_wing(name,trim):
+    # Spanwise control sections at centre, inboard shoulder, valley and tip.
+    # Each tuple is leading edge, chord, rise between the three elements.
+    sections = {
+        'formula-car': [(-2.70,.615,.054),(-2.68,.59,.056),(-2.61,.53,.069),(-2.64,.52,.064)],
+        'retro-force': [(-2.61,.57,.062),(-2.68,.58,.051),(-2.66,.56,.052),(-2.516,.422,.061)],
+        'rosso-corsa': [(-2.69,.55,.053),(-2.64,.56,.075),(-2.58,.51,.092),(-2.60,.483,.086)],
+        'silver-arc': [(-2.745,.61,.043),(-2.69,.56,.049),(-2.65,.53,.051),(-2.60,.47,.063)],
+        'blue-shift': [(-2.66,.59,.055),(-2.58,.53,.045),(-2.68,.61,.082),(-2.59,.48,.092)],
+    }[name]
+    colours = {
+        'formula-car': (teal,ivory,teal), 'retro-force': (carbon,black,black),
+        'rosso-corsa': (scarlet,carbon,scarlet), 'silver-arc': (carbon,carbon,silver),
+        'blue-shift': (navy,carbon,cobalt),
+    }[name]
+    stations = list(zip([0,.297,.641,.953],sections))
+    span = [(-x,row) for x,row in stations[:0:-1]] + stations
+    for i,mat in enumerate(colours):
+        # Cambered cross-section with a rounded leading edge and fine trailing edge.
+        foil = [(0,0),(.07,.014),(.34,.023),(1,.042),(1,.029),(.28,-.009),(.06,-.01)]
+        skin([[(x,.087+i*rise+y,z+chord*(.282*i+.436*t)) for t,y in foil]
+              for x,(z,chord,rise) in span],mat)
+        if i == 2 or (i == 0 and name in ('blue-shift','retro-force')):
+            edge = [(x,.128+i*rise,z+chord*(.282*i+.428)) for x,(z,chord,rise) in span]
+            for a,b in zip(edge,edge[1:]):
+                rod(a,b,.011,trim)
+    for s in [-1,1]:
+        for x,(z,chord,rise) in stations[1:3]:
+            plate(s*x,.014,[(z+.06,.094),(z+.21,.099+rise*2),
+                             (z+chord-.03,.12+rise*2),(z+chord*.4,.089)],carbon)
+
+def nose_stations(name):
+    # Keep common stations at the badge and sponsor boundaries for the UVs.
+    return {
+        'formula-car': [(-2.67,0,.148,.135,.234),(-2.57,0,.179,.124,.301),
+                        (-2.18,0,.188,.18,.408),(-1.6,0,.215,.255,.534)],
+        'retro-force': [(-2.51,0,.085,.168,.247),(-2.46,0,.139,.132,.284),
+                        (-2.13,0,.169,.138,.371),(-1.6,0,.18,.204,.48)],
+        'rosso-corsa': [(-2.65,0,.065,.149,.213),(-2.57,0,.129,.124,.283),
+                        (-2.18,0,.15,.171,.392),(-1.6,0,.194,.237,.492)],
+        'silver-arc': [(-2.724,0,.047,.118,.165),(-2.57,0,.118,.102,.226),
+                       (-2.18,0,.14,.132,.306),(-1.6,0,.168,.199,.427)],
+        'blue-shift': [(-2.63,0,.115,.132,.204),(-2.57,0,.145,.116,.271),
+                       (-2.18,0,.19,.134,.328),(-1.6,0,.226,.173,.437)],
+    }[name]
+
+def engine_cover(name,body,trim,small):
+    # Shoulder width, mid-cover height, tail height, scoop half-width and curvature.
+    width,mid,tail,scoop,power = {
+        'formula-car': (.302,.846,.645,.137,.42),
+        'retro-force': (.249,.767,.568,.091,.88),
+        'rosso-corsa': (.288,.812,.585,.151,.93),
+        'silver-arc': (.258,.833,.629,.118,.35),
+        'blue-shift': (.309,.864,.588,.134,.65),
+    }[name]
+    loft([(.195,0,.23,.49,.82),(.31,0,width,.46,1.005),(.58,0,width*.97,.4,.962),
+          (.95,0,width*.87,.36,mid),(1.45,0,width*.54,.34,tail),(1.98,0,.08,.33,.495)],body,.83)
+    project(parts[-1],small,lambda z,nx,ny,nz: abs(nx) > .15 and z > .3,
+            lambda x,y,z: (.5-copysign(1,x)*(z-.773)/.752, .5+(y-.692+.22*(z-.773))/.285))
+    blade = {'formula-car':teal, 'retro-force':black, 'rosso-corsa':ivory,
+             'silver-arc':carbon, 'blue-shift':cobalt}[name]
+    edged_plate(0,.034,fin_profiles[name],blade,trim)
+    shell = trim if body == black else blade
+    loft([(.174,0,scoop,.864,1.045),(.313,0,scoop*1.12,.856,1.064),
+          (.469,0,scoop*.94,.867,1.031),(.70,0,.038,.835,.94)],shell,power)
+    loft([(.165,0,scoop*.8,.883,1.026),(.183,0,scoop*.8,.883,1.026)],void,power)
+    if body == black:
+        for s in [-1,1]:
+            loft([(.25,s*.106,.035,.94,.984),(.397,s*.165,.064,.939,1.028),
+                  (.59,s*.194,.032,.91,1.051),(.676,s*.21,.014,.96,1.054)],black)
+            rod((s*.165,1.027,.397),(s*.21,1.054,.676),.009,trim)
+    rod((0,.975,.375),(0,1.11,.375),.022,carbon)
+    box((0,1.123,.375),(.25,.055,.071),carbon,.02)
+
+def tail(name,trim):
+    # The upper flap is the common animated assembly. Everything below is fixed.
+    # Centre and tip heights of the beam wing, mast spacing, exhaust outlets.
+    centre,tip,mast,pipes = {
+        'formula-car': (.505,.536,.115,[(-.095,.055),(.095,.055)]),
+        'retro-force': (.525,.667,0,[(0,.079)]),
+        'rosso-corsa': (.571,.592,.119,[(0,.086),(-.116,.032),(.116,.032)]),
+        'silver-arc': (.56,.501,.093,[(0,.077)]),
+        'blue-shift': (.527,.63,.123,[(0,.085)]),
+    }[name]
+    for x in ([-mast,mast] if mast else [0]):
+        plate(x,.042 if mast else .065,[(1.94,.311),(1.96,.417),(2.09,.791),
+                                       (2.248,.839),(2.16,.71),(2.064,.318)],carbon)
+    span = [(-.551,tip),(-.34,tip),(-.16,centre),(0,centre),(.16,centre),(.34,tip),(.551,tip)]
+    skin([[(x,y+dy,z) for z,dy in [(2.052,-.014),(2.094,.008),(2.318,.051),
+                                   (2.318,.029),(2.095,-.038)]] for x,y in span],carbon)
+    for (x,y),(xx,yy) in zip(span,span[1:]):
+        rod((x,y+.04,2.31),(xx,yy+.04,2.31),.011,trim)
+    for x,r in pipes:
+        rod((x,.417,1.9),(x,.417,2.341),r,steel,24)
+        rod((x,.417,2.332),(x,.417,2.37),r*1.07,steel,24)
+        rod((x,.417,2.366),(x,.417,2.372),r*.87,void,24)
+    for s in [-1,1]:
+        # Housings connect the LED strips to the backs of the cut-away endplates.
+        box((s*.542,.689,2.467),(.044,.231,.068),carbon,.008)
+        box((s*.542,.689,2.503),(.025,.206,.014),red,.005)
+    for i in range(-4,5):
+        box((i*.123,.124,2.075),(.017,.152,.486),carbon,.006,-.108)
 
 def numbered_endplates(s,number,ink,trim):
     # Stencil both rear fences. Keep the digits readable from either side.
@@ -198,8 +433,8 @@ def numbered_endplates(s,number,ink,trim):
     }[number])
     # Repeat the halo's three slashes on the front wing tips.
     for i in range(3):
-        z = -2.36+i*.071
-        skin([[(s*x,.105,z-.067),(s*x,.105,z-.029),(s*x,.253,z+.073),(s*x,.253,z+.035)]
+        z = -2.37+i*.064
+        skin([[(s*x,.12,z-.067),(s*x,.12,z-.029),(s*x,.238,z+.073),(s*x,.238,z+.035)]
               for x in (.968,.973)],trim,False)
 
 # Body, sidepods, trim, wheel alloy, endplate number.
@@ -271,7 +506,7 @@ def formula(name):
     badge,partner,wing,secondary = graphics[name]
     sponsors = Path(__file__).parent / 'sponsors'
     crest, aspect = printed(body, OUT.parent / 'images' / 'teams' / (badge+'.webp'))
-    # The ivory car needs a light field on its dark teal sidepods.
+    # Crownwell uses the ivory body colour behind the print on its teal pod.
     primary, _ = printed(body, sponsors / (partner+'.webp'))
     rear, _ = printed(body, sponsors / (wing+'.webp'))
     small, _ = printed(body, sponsors / (secondary+'.webp'))
@@ -281,18 +516,18 @@ def formula(name):
     front = -1.65 if modern else -1.52
     back = 1.77 if modern else 1.61
     # Tapered survival cell, lower plank and rising engine cowl.
-    nose = [(-2.66,0,.085,.16,.235),(-2.57,0,.135,.14,.29),(-2.18,0,.155,.20,.38),
-            (-1.6,0,.19,.26,.505),(-.95,0,.253,.205,.604),(-.57,0,.32,.11,.647),
-            (-.27,0,.345,.09,.63),(.44,0,.348,.09,.655),(1.2,0,.24,.14,.55),
-            (1.66,0,.18,.2,.485),(2.12,0,.13,.24,.405)]
+    nose = nose_stations(name) + [
+        (-.95,0,.253,.205,.604),(-.57,0,.32,.11,.647),(-.27,0,.345,.09,.63),
+        (.44,0,.348,.09,.655),(1.2,0,.24,.14,.55),(1.66,0,.18,.2,.485),(2.12,0,.13,.24,.405)]
     if modern:
-        nose = [(z,x,w*1.065,a*.81,b-.045 if z<-.6 else b) for z,x,w,a,b in nose]
-    loft(nose,body,.46 if modern else .84)
-    # Face the approaching spectator. End the centre stripe at the badge area.
-    crest_depth = .244 * aspect * 1.24  # Foreshortening on the sloped nose.
-    project(parts[-1],crest,lambda z,nx,ny,nz: -2.57 < z < -2.18 and ny > .15,
-            lambda x,y,z: (.5-x/.244,.5+(z+2.36)/crest_depth))
-    project(parts[-1],small,lambda z,nx,ny,nz: -2.18 < z < -1.60 and ny > .15,
+        nose[4:] = [(z,x,w*1.065,a*.81,b-.045 if z<-.6 else b) for z,x,w,a,b in nose[4:]]
+    loft(nose,body,{ivory:.55,black:.72,scarlet:.82,silver:.43,navy:.34}[body])
+    start,end = nose[1][0],nose[2][0]
+    badge_width = min(.244,(end-start)/aspect/1.26)
+    crest_depth = badge_width * aspect * 1.24
+    project(parts[-1],crest,lambda z,nx,ny,nz: start < z < end and ny > .15,
+            lambda x,y,z: (.5-x/badge_width,.5+(z-(start+end)/2)/crest_depth))
+    project(parts[-1],small,lambda z,nx,ny,nz: end < z < -1.60 and ny > .15,
             lambda x,y,z: (.5-x/.276,.5+(z+1.84)/.15))
     nose = nose[3:]
     if body in (silver,navy):
@@ -302,27 +537,7 @@ def formula(name):
         loft([(z,0,w*.21,b-.016,b+.005) for z,x,w,a,b in nose],trim,.4,12)
     loft([(-.96,0,.255,.058,.11),(-.73,0,.775,.052,.11),(-.32,0,.824,.052,.108),
           (1.32,0,.78,.052,.13),(1.6,0,.54,.06,.14),(2.27,0,.51,.14,.238)],carbon,.25)
-    loft([(.195,0,.23,.49,.82),(.31,0,.295,.46,1.005),(.58,0,.29,.4,.968),
-          (.95,0,.255,.36,.845),(1.45,0,.155,.34,.64),(1.98,0,.08,.33,.495)],body,.83)
-    # Reverse the horizontal projection on the far side to keep the text readable.
-    project(parts[-1],small,lambda z,nx,ny,nz: abs(nx) > .15 and z > .3,
-            lambda x,y,z: (.5-copysign(1,x)*(z-.773)/.752, .5+(y-.711+.19*(z-.773))/.285))
-    loft([(.205,0,.09,.925,1.05),(.39,0,.12,.934,1.055),(.65,0,.086,.89,.972),
-          (1.39,0,.045,.644,.708),(1.92,0,.022,.49,.537)],body if swept else trim,.65,16)
-    loft([(.178,0,.117,.86,1.036),(.25,0,.138,.85,1.05),(.49,0,.1,.86,.993)],accent)
-    loft([(.166,0,.094,.878,1.018),(.186,0,.094,.878,1.018)],void)
-    if body in (scarlet,navy):
-        loft([(.42,0,.035,.83,1.04),(.86,0,.024,.68,.956),
-              (1.38,0,.013,.54,.763),(1.65,0,.008,.48,.603)],body,.24,12)
-        rod((0,1.04,.42),(0,.956,.86),.014,trim)
-        rod((0,.956,.86),(0,.763,1.38),.014,trim)
-    elif modern:
-        # Tall blade behind the airbox with a narrow upper stripe.
-        loft([(.422,0,.026,.824,1.032),(.8,0,.022,.7,.981),
-              (1.24,0,.014,.56,.903),(1.54,0,.009,.52,.85)],body,.24,12)
-        rod((0,1.026,.42),(0,.848,1.538),.012,trim)
-    rod((0,.975,.375),(0,1.11,.375),.022,carbon)
-    box((0,1.123,.375),(.25,.055,.071),carbon,.02)
+    engine_cover(name,body,trim,small)
     # Swap the exterior driver and halo for the detailed onboard assembly.
     shell = parts.copy()
     parts.clear()
@@ -341,29 +556,9 @@ def formula(name):
     rod((0,.61,-.459),(0,.787,-.443),.024,halo)
     bundle('ExteriorCockpit')
     parts.extend(shell)
+    spokes = {'formula-car':12, 'retro-force':7, 'rosso-corsa':5, 'silver-arc':10, 'blue-shift':8}[name]
     for s in [-1,1]:
-        # Undercut sidepods. Flared mouth with contrasting rolled lip.
-        pod = [(-.646,.493,.218,.323,.559),(-.558,.503,.261,.243,.594),(-.19,.504,.286,.167,.602),
-               (.24,.484,.293,.156,.566),(.71,.445,.265,.15,.457),(1.24,.317,.194,.142,.355),(1.55,.272,.133,.17,.29)]
-        if swept:
-            pod_mesh = swept_sidepod(s,sidepod,trim)
-        elif modern:
-            pod = [(z,x+.032,w*1.09,a+.025,b+.032) for z,x,w,a,b in pod]
-            for i in range(3):
-                box((s*(.735+i*.037),.127,-.12),(.018,.122,.922),carbon,.008,.024)
-            # Yellow lightning stroke slashed along each sidepod.
-            loft([(-.555,s*.786,.014,.439,.505),(-.176,s*.842,.017,.491,.55),
-                  (.105,s*.847,.014,.494,.515),(.44,s*.817,.012,.417,.444),
-                  (.721,s*.769,.012,.377,.389)],yellow,.37,8)
-        if not swept:
-            loft([(z,x*s,w,a,b) for z,x,w,a,b in pod],sidepod,.42 if modern else .59)
-            pod_mesh = parts[-1]
-            loft([(z,(x+w*.74)*s,w*.23,b-.068,b-.027) for z,x,w,a,b in pod],trim,.45,12)
-            for i in range(6):
-                box((.524*s,(.624 if modern else .592)-i*.008,.061+i*.077),(.187,.018,.036),carbon,.007,.12)
-        project(pod_mesh,primary,lambda z,nx,ny,nz: s*nx > .22 and -.56 < z < .83,
-                lambda x,y,z: (.5-s*(z-.048)/1.145,.5+(y-.357+.045*z)/.368))
-        loft([(-.662,s*.495,.185,.347,.537),(-.638,s*.495,.186,.347,.537)],void)
+        sidepod_shell(name,s,sidepod,trim,primary)
         # Double wishbones, pushrods, steering arms and uprights stay on chassis.
         for axle in [front,back]:
             for y in [.24,.458]:
@@ -371,29 +566,19 @@ def formula(name):
                     rod((s*.143,y,axle+d),(s*.79,y*.83+.053,axle),.022,carbon)
             rod((s*.17,.49,axle-.12),(s*.757,.235,axle),.019,steel)
             rod((s*.14,.345,axle+.28),(s*.77,.343,axle+.063),.018,carbon)
-        # Wing fences
-        box((.955*s,.179,-2.323),(.031,.248,.646),sidepod,.013)
-        box((.956*s,.311,-2.316),(.033,.023,.639),trim,.009)
-        if modern:
-            loft([(1.86,s*.552,.018,.593,.872),(1.996,s*.552,.022,.478,1.015),
-                  (2.483,s*.552,.022,.561,1.015)],sidepod,.27,12)
-        else:
-            box((.556*s,.751,2.185),(.037,.524,.614),sidepod,.018)
+        edged_plate(.955*s,.031,front_profiles[name],sidepod,trim)
+        edged_plate(.552*s,.044,rear_profiles[name],sidepod,trim)
         if swept:
             numbered_endplates(s,number,carbon if body == silver else trim,accent)
-            box((.552*s,1.02,2.24),(.04,.023,.50),trim,.009)
+        elif body == ivory:
+            # Twin coachlines on the broad square fences.
+            for y in (.63,.682):
+                plate(.574*s,.004,[(1.89,y),(1.89,y+.029),(2.433,y+.103),(2.433,y+.074)],trim)
         else:
-            box((.556*s,1.02,2.185),(.04,.023,.61),trim,.009)
-        rod((s*.146,.298,1.98),(s*.146,.828,2.19),.033,carbon)
-        box((s*.533,.685,2.501),(.025,.206,.014),red,.005)
-        wheel(s,True,(s*.835,.354,front),modern,alloy,rim_trim)
-        wheel(s,False,(s*.799,.374,back),modern,alloy,rim_trim)
-    for i in range(3):
-        plane = carbon if i==1 or (swept and i==0) else sidepod
-        box((0,.092+.058*i,-2.54+.176*i),(1.93,.038,.236),plane,.016,-.15)
-        box((0,.115+.058*i,-2.44+.176*i),(1.92,.013,.032),carbon if swept and i!=2 else trim,.006,-.15)
-    for x in [-.77,-.49,.49,.77]:
-        box((x,.16,-2.366),(.016,.16,.403),carbon,.006,-.19)
+            plate(.574*s,.004,[(1.957,.734),(2.349,.705),(2.431,.939),(2.301,.763)],trim)
+        wheel(s,True,(s*.835,.354,front),modern,alloy,rim_trim,spokes)
+        wheel(s,False,(s*.799,.374,back),modern,alloy,rim_trim,spokes)
+    front_wing(name,trim)
     # Rear plane, flap, DRS actuator and ground-effect diffuser vanes.
     box((0,.795,2.103),(1.11,.072,.365),carbon if swept else sidepod,.029,-.32)
     box((0,.921,2.364),(1.11,.055,.281),body,.022,-.64)
@@ -402,11 +587,7 @@ def formula(name):
             lambda x,y,z: (.5+x/.875,.5+(y-.919)/.245))
     box((0,1.01,2.473),(1.112,.028,.045),trim,.011)
     box((0,.905,2.183),(.069,.075,.22),carbon,.024,-.36)
-    box((0,.482,2.19),(1.104,.032,.246),carbon,.012,-.24)
-    for i in range(-4,5):
-        box((i*.123,.124,2.075),(.017,.152,.486),carbon,.006,-.108)
-    rod((0,.421,1.9),(0,.421,2.357),.084,steel,24)
-    rod((0,.421,2.352),(0,.421,2.36),.07,void,24)
+    tail(name,trim)
     box((0,.283,2.319),(.129,.145,.105),carbon,.016)
     for i in range(4):
         box((0,.246+i*.027,2.375),(.096,.018,.01),red,.004)

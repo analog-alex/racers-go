@@ -84,7 +84,7 @@ public/images/  # in-game captures used on the menu and track cards
 tools/          # Blender source for the vehicle models
 ```
 
-All cars share the chassis model and use individual powertrain settings. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
+Each car has its own [bodywork](artwork/README.md#chassis-references) and powertrain settings. The five cars share the same driving simulation. `Stage` owns each sampled route, road surface, checkpoints, minimap geometry, and procedural scenery. The UI is regular HTML/CSS layered above the Three.js canvas, with live GLB-backed car previews in the garage.
 
 ## Vehicle and circuit art
 
