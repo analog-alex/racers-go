@@ -11,9 +11,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
-  SphereGeometry,
   SRGBColorSpace,
-  TorusGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -22,6 +20,8 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { displayGear, type CarId } from "../core/Cars";
+import { prepareGlove, type Glove } from "./Glove";
+import { steeringWheel } from "./SteeringWheel";
 import { liveries } from "./Livery";
 import { cameraMount, decorateCockpit, HelmetMotion } from "./TCam";
 import type { RaceCar } from "./Car";
@@ -58,8 +58,8 @@ function texture(width: number, height: number) {
 function raceSleeve(suit: MeshStandardMaterial) {
   const profile = [
     [0.053, -0.5], [0.048, 0.02], [0.043, 0.17], [0.044, 0.23],
-    [0.041, 0.26], [0.043, 0.275], [0.04, 0.32], [0.038, 0.35],
-    [0.034, 0.37], [0.033, 0.4], [0.025, 0.45], [0.021, 0.5], [0, 0.51],
+    [0.041, 0.26], [0.042, 0.275], [0.034, 0.31], [0.032, 0.35],
+    [0.028, 0.39], [0.024, 0.42], [0.016, 0.47], [0, 0.5],
   ];
   return new Mesh(new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 32), suit);
 }
@@ -70,7 +70,7 @@ export class Onboard {
   private readonly mount = cameraMount();
   readonly helmet: HelmetMotion;
   private readonly steering = new Group();
-  private readonly sleeves: { mesh: Mesh; wrist: Vector3; elbow: Vector3 }[] = [];
+  private readonly sleeves: { mesh: Mesh; glove: Glove; elbow: Vector3 }[] = [];
   private readonly wrist = new Vector3();
   private readonly direction = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
@@ -129,18 +129,8 @@ export class Onboard {
     const kit = liveries[id];
     const accent = paint(kit.accent, 0.27);
     const suit = paint(kit.suit, 0.81);
-    const colors = kit.glove;
-    if (colors) {
-      glove.traverse((part) => {
-        if (!(part instanceof Mesh)) return;
-        const material = part.material;
-        if (material.name === "Team fabric") material.color.setHex(colors.fabric);
-        if (material.name === "Stretch panels") material.color.setHex(colors.panels);
-        if (material.name === "Race trim") material.color.setHex(kit.accent);
-      });
-    }
+    const makeHand = prepareGlove(glove, id);
     const alloy = paint(0x8c939b);
-    const buttons = [accent, paint(0xd91c32), alloy];
     box(tub, this.dark, [0, 0.612, -0.239], [0.486, 0.058, 0.658], 0.029);
     for (const x of [-0.04, 0.04]) {
       tube(tub, alloy, 0.0025, [
@@ -153,9 +143,8 @@ export class Onboard {
     wheel.scale.setScalar(0.91);
     wheel.rotation.order = "XYZ";
     wheel.rotation.x = -0.57;
-    box(wheel, this.dark, [0, 0, 0], [0.232, 0.155, 0.037], 0.018);
-    box(wheel, alloy, [0, 0.014, 0.019], [0.153, 0.086, 0.009], 0.004);
-    this.screen(wheel, [0, 0.014, 0.024], 0.146);
+    wheel.add(steeringWheel(kit.accent));
+    this.screen(wheel, [0, 0.019, 0.0245], 0.146);
     for (const side of [-1, 1]) {
       // Slender horizontal blade and outer stay carry the mirror housing.
       box(tub, this.dark, [side * 0.475, 0.651, -0.638], [0.29, 0.012, 0.045]);
@@ -164,55 +153,33 @@ export class Onboard {
       box(tub, this.dark, [side * 0.586, 0.716, -0.595], [0.19, 0.078, 0.024], 0.011);
       this.mirror([side * 0.586, 0.716, -0.582], 0.175, 0.061, side < 0 ? 0 : 0.54, side < 0 ? 0.46 : 1);
       // The palms, thumbs and controls rotate with the rim.
-      tube(wheel, this.dark, 0.016, [
-        [side * 0.09, 0.061, 0],
-        [side * 0.149, 0.066, 0],
-        [side * 0.157, 0.036, 0],
-        [side * 0.157, 0.011, 0],
-        [side * 0.154, -0.012, 0],
-        [side * 0.152, -0.033, 0],
-        [side * 0.146, -0.056, 0],
-        [side * 0.1, -0.068, 0],
-      ]);
-      const hand = side === 1 ? glove : glove.clone();
-      hand.scale.x = side;
-      wheel.add(hand);
+      const hand = makeHand(side);
+      wheel.add(hand.root);
       const sleeve = raceSleeve(suit);
       tub.add(sleeve);
       this.sleeves.push({
         mesh: sleeve,
-        wrist: new Vector3(side * 0.168, -0.069, 0.050),
+        glove: hand,
         elbow: new Vector3(side * 0.197, 0.602, -0.025),
       });
-      // Thumb switch sits just above the fingertip on the upper spoke.
-      box(wheel, this.dark, [side * 0.131, 0.061, 0.008], [0.064, 0.044, 0.036], 0.016);
-      const switchCap = new Mesh(new SphereGeometry(0.01, 16, 10), buttons[1]);
-      switchCap.position.set(side * 0.135, 0.061, 0.026);
-      wheel.add(switchCap);
-      for (let i = 0; i < 3; i++) {
-        const key = new Mesh(new SphereGeometry(0.009, 12, 8), buttons[i]);
-        key.position.set(side * 0.093, 0.048 - i * 0.033, 0.023);
-        wheel.add(key);
-      }
-      const knob = new Mesh(new TorusGeometry(0.014, 0.004, 8, 24), accent);
-      knob.position.set(side * 0.052, -0.05, 0.023);
-      wheel.add(knob);
-      box(wheel, alloy, [side * 0.052, -0.05, 0.027], [0.005, 0.023, 0.004]).rotation.z = side * 0.4;
     }
   }
 
   update(camera: PerspectiveCamera, speed: number, steering: number, gearLabel?: string, revRatio?: number) {
     this.steering.rotation.z = steering * 0.86;
     this.steering.updateMatrix();
-    for (const { mesh, wrist, elbow } of this.sleeves) {
+    for (const { mesh, glove, elbow } of this.sleeves) {
+      const { wrist } = glove;
       // Let the outside elbow open as that hand rises.
       const side = Math.sign(wrist.x);
-      elbow.x = side * (0.197 + 0.049 * Math.max(0, side * steering));
+      elbow.x = side * (0.197 + 0.049 * side * steering);
+      elbow.y = 0.602 + 0.055 * Math.min(0, side * steering);
       this.wrist.copy(wrist).applyMatrix4(this.steering.matrix);
       mesh.position.lerpVectors(elbow, this.wrist, 0.5);
       this.direction.subVectors(this.wrist, elbow);
       mesh.scale.y = this.direction.length();
       mesh.quaternion.setFromUnitVectors(this.up, this.direction.normalize());
+      glove.flex(this.direction, this.steering.quaternion);
     }
     this.mount.getWorldPosition(camera.position);
     this.mount.getWorldQuaternion(camera.quaternion);
@@ -239,8 +206,10 @@ export class Onboard {
     ctx.fillText("GEAR", 420, 235);
     ctx.fillRect(335, 62, 3, 179);
     for (let i = 0; i < 16; i++) {
-      ctx.fillStyle = i / 16 >= power ? "#233542" : i < 10 ? "#44ffad" : i < 14 ? "#ffe321" : "#ff2d43";
-      ctx.fillRect(8 + i * 31, 9, 26, 23);
+      ctx.fillStyle = i >= revLeds ? "#233542" : i < 10 ? "#44ffad" : i < 14 ? "#ffe321" : "#ff2d43";
+      ctx.beginPath();
+      ctx.arc(23.5 + i * 31, 21, 11.5, 0, Math.PI * 2);
+      ctx.fill();
     }
     map.needsUpdate = true;
   }
@@ -267,6 +236,7 @@ export class Onboard {
 
   dispose() {
     this.root.removeFromParent();
+    for (const { glove } of this.sleeves) glove.skeleton.dispose();
     const materials = new Set<MeshStandardMaterial | MeshBasicMaterial>();
     this.root.traverse((node) => {
       if (node instanceof Mesh) {

@@ -48,12 +48,24 @@ test("the glove wraps around the 32 mm yoke grip and clears the display", async 
     if (!(part instanceof Mesh)) return;
     materials.add(part.material.name);
     const positions = part.geometry.getAttribute("position");
+    // Glove.ts shares these buffers between hands and adds the fabric
+    // and number patch in the UVs exported by the Baku build.
+    expect(part.geometry.getAttribute("uv").count).toBe(positions.count);
+    expect(part.geometry.getAttribute("color").count).toBe(positions.count);
     for (let i = 0; i < positions.count; i++) {
       points.push(new Vector3().fromBufferAttribute(positions, i).applyMatrix4(part.matrixWorld).multiplyScalar(1000));
     }
   });
-  for (const name of ["Team fabric", "Stretch panels", "Race trim"]) expect(materials.has(name)).toBe(true);
+  for (const name of ["Team fabric", "Stretch panels", "Race trim", "Cuff patch"]) expect(materials.has(name)).toBe(true);
   expect(Math.min(...points.map(p => p.x))).toBeGreaterThan(73);
+  // The thumb curls through the opening, resting just above the roller
+  // (centre y = -6 mm, height 18 mm) without sinking into its top.
+  const thumb = points.filter(p => p.x > 110 && p.x < 126 && p.y > 0 && p.y < 40);
+  expect(thumb.some(p => p.z < 0)).toBe(true);
+  const pad = thumb.filter(p => p.z >= 10 && p.z <= 16);
+  const clearance = Math.min(...pad.map(p => p.y)) - 3;
+  expect(clearance).toBeGreaterThanOrEqual(0);
+  expect(clearance).toBeLessThan(2);
   // From index to little finger, test contact on both faces of the grip in mm.
   for (const [x, y] of [[157, 34], [157, 11], [154, -12], [152, -33]]) {
     const section = points.filter(p => Math.abs(p.y - y) < 4 && Math.abs(p.x - x) < 8);
