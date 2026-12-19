@@ -100,7 +100,9 @@ ba --session racers-glove session.shutdown
 
 This writes `public/models/glove.glb`, a Blender study in `work/glove.blend`
 and a preview in `work/glove-study.png`. The glove uses the yoke's local
-coordinates. Keep the four finger positions aligned with the grips in `Onboard.ts`.
+coordinates. Keep the four finger positions aligned with the grips in
+`SteeringWheel.ts`. The cuff exports straight. `Glove.ts` bends it toward
+the elbow at runtime and adds the fabric texture and car number.
 
 To rebuild the halo, cockpit surround and helmet, run the following in a fresh Baku session.
 

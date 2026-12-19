@@ -74,8 +74,11 @@ export function wheelDeflector(radius: number) {
   profile.moveTo(-0.181, -0.03);
   profile.quadraticCurveTo(-0.181, 0.14, -0.181, bendY);
   profile.absarc(bendX, bendY, 0.064, Math.PI, Math.PI / 2, true);
-  profile.lineTo(-0.002, radius + 0.022);
-  profile.lineTo(-0.002, radius + 0.013);
+  // Sweep the free edge up from the shoulder, tangent to the bend.
+  const tipRise = 0.011;
+  profile.quadraticCurveTo(-0.06, radius + 0.022, -0.002, radius + 0.022 + tipRise);
+  profile.lineTo(-0.002, radius + 0.013 + tipRise);
+  profile.quadraticCurveTo(-0.06, radius + 0.013, bendX, radius + 0.013);
   profile.absarc(bendX, bendY, 0.055, Math.PI / 2, Math.PI, false);
   profile.quadraticCurveTo(-0.172, 0.14, -0.172, -0.03);
   profile.closePath();
@@ -90,7 +93,9 @@ export function wheelDeflector(radius: number) {
     const y = positions.getY(i), t = positions.getZ(i) / 0.4;
     const angle = MathUtils.lerp(-0.67, 0.42, t);
     const wrap = MathUtils.smoothstep(y, 0, bendY);
-    positions.setY(i, MathUtils.lerp(y, y * Math.cos(angle), wrap));
+    // Lift the trailing lip gradually over the last two thirds of the panel.
+    const lift = 0.073 * Math.max(0, (t - 1 / 3) / (2 / 3)) ** 2;
+    positions.setY(i, MathUtils.lerp(y, y * Math.cos(angle) + lift, wrap));
     positions.setZ(i, MathUtils.lerp(-0.095 + 0.14 * t, y * Math.sin(angle), wrap));
   }
   // Share normals across the bend so reflections follow the whole surface.
