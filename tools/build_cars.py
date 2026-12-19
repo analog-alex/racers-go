@@ -6,7 +6,8 @@ from pathlib import Path
 from math import sin, cos, pi, copysign
 import bpy
 import bmesh
-from mathutils import Vector
+import numpy as np
+from mathutils import Color, Vector
 
 OUT = Path(__file__).resolve().parents[1] / 'public' / 'models'
 TAU = pi * 2
@@ -159,6 +160,7 @@ def swept_sidepod(s,body,trim):
            (.16,.537,.309,.191,.616),(.48,.526,.298,.169,.523),(.82,.452,.254,.15,.369),
            (1.21,.326,.194,.142,.296),(1.54,.26,.125,.176,.275)]
     loft([(z,s*x,w,a,b) for z,x,w,a,b in pod],body,.42)
+    pod_mesh = parts[-1]
     # Follow the shoulder's cross-section so the stripes wrap onto the top.
     def stripe(mat,centres,widths):
         band = []
@@ -178,6 +180,7 @@ def swept_sidepod(s,body,trim):
         stripe(trim,[pi/4]*8,[.04,.29,.48,.54,.45,.31,.14,.01])
     for i in range(6):
         box((.532*s,.61-i*.016,.18+i*.055),(.176,.018,.033),carbon,.006,.28)
+    return pod_mesh
 
 def numbered_endplates(s,number,ink,trim):
     # Stencil both rear fences. Keep the digits readable from either side.
@@ -208,9 +211,70 @@ cars = {
     'blue-shift': (navy,navy,ice,steel,5),
 }
 
+# Garage badge, sidepod, rear flap, nose and airbox partner.
+graphics = {
+    'formula-car': ('crownwell', 'Mavero', 'KLYT', 'Orsail'),
+    'retro-force': ('hartmere', 'BRAMWICK', 'OXREN', 'Lunivo'),
+    'rosso-corsa': ('vespardi', 'VANTELLI', 'OCTARO', 'Zivola'),
+    'silver-arc': ('eisenhardt', 'VECTRAIL', 'TQX', 'nuvvi'),
+    'blue-shift': ('voltfox', 'FIZZIQ', 'bitloft', 'KOVX'),
+}
+
+def printed(paint_id, path):
+    # Bake the ink over the underlying paint as an sRGB texture. Opaque paint
+    # follows the original mesh and keeps its reflections, even at grazing angles.
+    material = mats[paint_id].copy()
+    material.name = 'Livery ' + path.stem
+    tree = material.node_tree
+    base = tree.nodes['Principled BSDF'].inputs['Base Color']
+    art = bpy.data.images.load(str(path))
+    w,h = art.size
+    ink = np.empty((h,w,4), dtype=np.float32)
+    art.pixels.foreach_get(ink.ravel())
+    # Blank edges keep clamped UVs outside the print at the base colour.
+    pad = w//24
+    pixels = np.empty((h+2*pad,w+2*pad,4), dtype=np.float32)
+    pixels[:,:,:3] = Color(base.default_value[:3]).from_scene_linear_to_srgb()[:]
+    pixels[:,:,3] = 1
+    alpha = ink[:,:,3:]
+    panel = pixels[pad:-pad,pad:-pad,:3]
+    panel += alpha * (ink[:,:,:3] - panel)
+    image = bpy.data.images.new(material.name, w+2*pad, h+2*pad, alpha=False)
+    image.pixels.foreach_set(pixels.ravel())
+    image.file_format = 'PNG'
+    image.pack()
+    texture = tree.nodes.new('ShaderNodeTexImage')
+    texture.image = image
+    texture.extension = 'EXTEND'
+    tree.links.new(texture.outputs['Color'], base)
+    return material, (h+2*pad)/(w+2*pad)
+
+def project(obj, material, select, uv):
+    # Work in the same Y-up, -Z forward frame as loft(). UVs are per corner
+    # so the unprinted faces keep their paint without splitting the surface.
+    data = obj.data
+    data.materials.append(material)
+    layer = data.uv_layers.active or data.uv_layers.new()
+    for face in data.polygons:
+        depth = face.center.y
+        nx,nz,ny = face.normal
+        if not select(-depth,nx,ny,-nz):
+            continue
+        face.material_index = len(data.materials)-1
+        for i in face.loop_indices:
+            vx,d,vy = data.vertices[data.loops[i].vertex_index].co
+            layer.data[i].uv = uv(vx,vy,-d)
+
 def formula(name):
     modern = name != 'formula-car'
     body,sidepod,trim,alloy,number = cars[name]
+    badge,partner,wing,secondary = graphics[name]
+    sponsors = Path(__file__).parent / 'sponsors'
+    crest, aspect = printed(body, OUT.parent / 'images' / 'teams' / (badge+'.webp'))
+    # The ivory car needs a light field on its dark teal sidepods.
+    primary, _ = printed(body, sponsors / (partner+'.webp'))
+    rear, _ = printed(body, sponsors / (wing+'.webp'))
+    small, _ = printed(body, sponsors / (secondary+'.webp'))
     swept = number is not None
     accent = cobalt if body == navy else trim
     rim_trim = accent if swept else None
@@ -224,6 +288,13 @@ def formula(name):
     if modern:
         nose = [(z,x,w*1.065,a*.81,b-.045 if z<-.6 else b) for z,x,w,a,b in nose]
     loft(nose,body,.46 if modern else .84)
+    # Face the approaching spectator. End the centre stripe at the badge area.
+    crest_depth = .244 * aspect * 1.24  # Foreshortening on the sloped nose.
+    project(parts[-1],crest,lambda z,nx,ny,nz: -2.57 < z < -2.18 and ny > .15,
+            lambda x,y,z: (.5-x/.244,.5+(z+2.36)/crest_depth))
+    project(parts[-1],small,lambda z,nx,ny,nz: -2.18 < z < -1.60 and ny > .15,
+            lambda x,y,z: (.5-x/.276,.5+(z+1.84)/.15))
+    nose = nose[3:]
     if body in (silver,navy):
         loft([(z,0,w*.32,b-.016,b+.004) for z,x,w,a,b in nose],carbon if body == silver else cobalt,.4,12)
         loft([(z,0,w*.08,b-.008,b+.007) for z,x,w,a,b in nose],trim,.4,12)
@@ -233,6 +304,9 @@ def formula(name):
           (1.32,0,.78,.052,.13),(1.6,0,.54,.06,.14),(2.27,0,.51,.14,.238)],carbon,.25)
     loft([(.195,0,.23,.49,.82),(.31,0,.295,.46,1.005),(.58,0,.29,.4,.968),
           (.95,0,.255,.36,.845),(1.45,0,.155,.34,.64),(1.98,0,.08,.33,.495)],body,.83)
+    # Reverse the horizontal projection on the far side to keep the text readable.
+    project(parts[-1],small,lambda z,nx,ny,nz: abs(nx) > .15 and z > .3,
+            lambda x,y,z: (.5-copysign(1,x)*(z-.773)/.752, .5+(y-.711+.19*(z-.773))/.285))
     loft([(.205,0,.09,.925,1.05),(.39,0,.12,.934,1.055),(.65,0,.086,.89,.972),
           (1.39,0,.045,.644,.708),(1.92,0,.022,.49,.537)],body if swept else trim,.65,16)
     loft([(.178,0,.117,.86,1.036),(.25,0,.138,.85,1.05),(.49,0,.1,.86,.993)],accent)
@@ -272,20 +346,23 @@ def formula(name):
         pod = [(-.646,.493,.218,.323,.559),(-.558,.503,.261,.243,.594),(-.19,.504,.286,.167,.602),
                (.24,.484,.293,.156,.566),(.71,.445,.265,.15,.457),(1.24,.317,.194,.142,.355),(1.55,.272,.133,.17,.29)]
         if swept:
-            swept_sidepod(s,sidepod,trim)
+            pod_mesh = swept_sidepod(s,sidepod,trim)
         elif modern:
             pod = [(z,x+.032,w*1.09,a+.025,b+.032) for z,x,w,a,b in pod]
             for i in range(3):
                 box((s*(.735+i*.037),.127,-.12),(.018,.122,.922),carbon,.008,.024)
             # Yellow lightning stroke slashed along each sidepod.
-            loft([(-.555,s*.786,.014,.301,.367),(-.176,s*.842,.017,.399,.48),
+            loft([(-.555,s*.786,.014,.439,.505),(-.176,s*.842,.017,.491,.55),
                   (.105,s*.847,.014,.494,.515),(.44,s*.817,.012,.417,.444),
                   (.721,s*.769,.012,.377,.389)],yellow,.37,8)
         if not swept:
             loft([(z,x*s,w,a,b) for z,x,w,a,b in pod],sidepod,.42 if modern else .59)
+            pod_mesh = parts[-1]
             loft([(z,(x+w*.74)*s,w*.23,b-.068,b-.027) for z,x,w,a,b in pod],trim,.45,12)
             for i in range(6):
                 box((.524*s,(.624 if modern else .592)-i*.008,.061+i*.077),(.187,.018,.036),carbon,.007,.12)
+        project(pod_mesh,primary,lambda z,nx,ny,nz: s*nx > .22 and -.56 < z < .83,
+                lambda x,y,z: (.5-s*(z-.048)/1.145,.5+(y-.357+.045*z)/.368))
         loft([(-.662,s*.495,.185,.347,.537),(-.638,s*.495,.186,.347,.537)],void)
         # Double wishbones, pushrods, steering arms and uprights stay on chassis.
         for axle in [front,back]:
@@ -321,6 +398,8 @@ def formula(name):
     box((0,.795,2.103),(1.11,.072,.365),carbon if swept else sidepod,.029,-.32)
     box((0,.921,2.364),(1.11,.055,.281),body,.022,-.64)
     box((0,.92,2.465),(1.115,.182,.06),body,.015)
+    project(parts[-1],rear,lambda z,nx,ny,nz: nz > .99,
+            lambda x,y,z: (.5+x/.875,.5+(y-.919)/.245))
     box((0,1.01,2.473),(1.112,.028,.045),trim,.011)
     box((0,.905,2.183),(.069,.075,.22),carbon,.024,-.36)
     box((0,.482,2.19),(1.104,.032,.246),carbon,.012,-.24)

@@ -94,6 +94,11 @@ The car GLBs are ready to use. To rebuild them after editing the meshes in
 bun test
 ```
 
+Each car embeds its garage emblem from `public/images/teams/` and three sponsor
+marks from `tools/sponsors/`. The `graphics` table in the exporter assigns the
+nose emblem, sidepod sponsor, DRS flap sponsor and smaller partner shared by
+the nose and engine cover. Rebuild the GLBs after changing the artwork.
+
 The T-cam view uses one Baku glove model mirrored across the yoke. To rebuild
 the glove from the project root, run the following in a fresh Baku session.
 

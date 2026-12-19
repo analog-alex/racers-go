@@ -5,14 +5,13 @@ import { BufferGeometry, Group, Mesh, type Object3D } from "three";
  * beveled boxes that make up the upper element, its back and its lip.
  * Their flat-shaded faces share positions but can have different normals.
  */
-export function rigRearWing(chassis: Object3D, lettering: Mesh): void {
+export function rigRearWing(chassis: Object3D): void {
   const hinge = new Group();
   hinge.name = "DRS hinge";
   hinge.position.set(0, 1.005, 2.475);
   const flap = new Group();
   flap.position.copy(hinge.position).negate();
   hinge.add(flap);
-  flap.add(lettering);
 
   chassis.traverse(mesh => {
     if (!(mesh instanceof Mesh)) return;
