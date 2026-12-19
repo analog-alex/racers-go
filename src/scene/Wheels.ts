@@ -1,5 +1,5 @@
 import {
-  ExtrudeGeometry, Group, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial,
+  BufferAttribute, ExtrudeGeometry, Group, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial,
   Object3D, Path, Shape, ShapeGeometry, Vector2,
 } from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -109,6 +109,33 @@ export function wheelDeflector(radius: number) {
   return deflector;
 }
 
+// The GLBs batch the wishbones, steering links and pushrods by material.
+// Identify the outer rings made by rod() in tools/build_cars.py once at load.
+// Each wheel gets a relative, vertical morph target. The inner joints stay
+// on the chassis and each clone keeps its own four travel values.
+export function rigSuspension(chassis: Object3D, frontZ: number, rearZ: number): void {
+  const arms = [[0.79, 0.2522, 0, 0.022], [0.79, 0.43314, 0, 0.022], [0.77, 0.343, 0.063, 0.018]];
+  const pushrod = [[0.757, 0.235, 0, 0.019]];
+  chassis.traverse(mesh => {
+    if (!(mesh instanceof Mesh)) return;
+    const rings = mesh.material.name === "Graphite" ? arms : mesh.material.name === "Titanium" ? pushrod : null;
+    if (!rings) return;
+    const geometry = mesh.geometry;
+    const pos = geometry.getAttribute("position");
+    const targets = Array.from({ length: 4 }, () => new BufferAttribute(new Float32Array(pos.count * 3), 3));
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const dz = z - (z < 0 ? frontZ : rearZ);
+      if (rings.some(([cx, cy, cz, r]) => Math.abs(Math.hypot(Math.abs(x) - cx, y - cy, dz - cz) - r) < 0.0001)) {
+        targets[(z < 0 ? 0 : 2) + (x < 0 ? 0 : 1)].setY(i, 1);
+      }
+    }
+    geometry.morphTargetsRelative = true;
+    geometry.morphAttributes.position = targets;
+    mesh.updateMorphTargets();
+  });
+}
+
 // Shared by the garage and race clones. The GLB already has a titanium disc
 // behind the spokes. Fit a vented friction face and a stationary caliper into
 // the gap between them, using the two rim sizes from tools/build_cars.py.
@@ -171,5 +198,6 @@ export function mountHardware(parts: ReturnType<typeof wheelHardware>, pivot: Gr
     const shaft = parts.shaft.clone();
     shaft.rotation.z = side * Math.PI / 2;
     wheel.add(shaft);
+    return shaft;
   }
 }

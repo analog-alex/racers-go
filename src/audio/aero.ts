@@ -1,7 +1,7 @@
 import { clamp, lerp, smoothstep } from "./params";
 
-export const DRS_ARM_SPEED_MPS = 56.5;
-export const DRS_DISARM_SPEED_MPS = 53.5;
+import { drsAvailable } from "../core/Aerodynamics";
+export { DRS_ARM_SPEED_MPS, DRS_DISARM_SPEED_MPS } from "../core/Aerodynamics";
 export const DRS_COOLDOWN_SEC = 0.3;
 
 export type DrsEdge = "armed" | "disarmed" | null;
@@ -10,6 +10,7 @@ export interface AeroInput {
   speed: number;
   topSpeed: number;
   aeroLoad: number;
+  drsArmed?: boolean;
   lateralG: number;
   longitudinalG: number;
   slipAngle: number;
@@ -134,31 +135,17 @@ export class AeroState {
     const panL = clamp(pan - width, -1, 1);
     const panR = clamp(pan + width, -1, 1);
 
-    // DRS armed/disarmed hysteresis with offroad disarm-chatter suppression.
+    // The race supplies the actual flap eligibility. The standalone audio
+    // test bench uses the same arming rule without running the chassis.
     let drsEdge: DrsEdge = null;
-    if (input.raceStarted) {
-      const canCue = input.elapsed - this.lastDrsCueAt >= DRS_COOLDOWN_SEC;
-      if (!this.drsArmed) {
-        if (!input.offroad && v >= DRS_ARM_SPEED_MPS) {
-          this.drsArmed = true;
-          if (canCue) {
-            drsEdge = "armed";
-            this.lastDrsCueAt = input.elapsed;
-          }
-        }
-      } else if (input.offroad) {
-        // Silently disarm on grass excursions to avoid chatter when returning.
-        this.drsArmed = false;
-      } else if (v <= DRS_DISARM_SPEED_MPS) {
-        this.drsArmed = false;
-        if (canCue) {
-          drsEdge = "disarmed";
-          this.lastDrsCueAt = input.elapsed;
-        }
-      }
-    } else {
-      this.drsArmed = false;
+    const armed = input.drsArmed ?? drsAvailable(this.drsArmed, input.speed,
+      input.raceStarted && !input.offroad && !input.braking);
+    if (armed !== this.drsArmed && input.raceStarted && !input.offroad &&
+        input.elapsed - this.lastDrsCueAt >= DRS_COOLDOWN_SEC) {
+      drsEdge = armed ? "armed" : "disarmed";
+      this.lastDrsCueAt = input.elapsed;
     }
+    this.drsArmed = armed;
 
     // ERS regenerative braking harvest + high-speed-fading electric deploy.
     const brakeUtil = clamp(-input.longitudinalG / 5.2, 0, 1);

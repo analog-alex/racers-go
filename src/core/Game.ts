@@ -23,6 +23,7 @@ import { RaceCar } from "../scene/Car";
 import { SpeedEffect } from "../scene/SpeedEffect";
 import { Stage } from "../scene/Stage";
 import type { NearestTrackResult } from "../scene/Stage";
+import { SimulationOverlay } from "../ui/SimulationOverlay";
 import { HUD, type HUDTelemetry } from "../ui/HUD";
 import { AeroState, type AeroInput } from "../audio/aero";
 import { AmbienceState, type AmbienceInput } from "../audio/ambience";
@@ -58,6 +59,7 @@ export class Game {
   private onboard?: Onboard;
   private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
   private readonly hud: HUD;
+  private readonly overlay = new SimulationOverlay();
   private readonly carId: CarDefinition["id"];
   private readonly audio = getAudioEngine();
   private readonly surfaceState: SurfaceState;
@@ -118,7 +120,9 @@ export class Game {
   private readonly dynamicsInput = {
     dt: STEP,
     started: false,
+    drs: false,
     grip: [1, 1, 1, 1],
+    roadHeights: [0, 0, 0, 0],
     drive: 0,
     steering: 0,
     braking: 0,
@@ -351,7 +355,7 @@ export class Game {
 
     for (let ticks = this.formulaDynamics.beginFrame(dt); ticks > 0; ticks--) {
       const controls = this.input.sample(STEP, this.speed, this.pad);
-      this.physicsTick(controls.drive, this.raceStarted ? controls.steering : 0, controls.brake);
+      this.physicsTick(controls.drive, this.raceStarted ? controls.steering : 0, controls.brake, controls.drs);
     }
     const motion = this.formulaDynamics.result;
     const offroad = this.dynamicsInput.offroad;
@@ -404,6 +408,7 @@ export class Game {
     aIn.speed = this.speed;
     aIn.topSpeed = this.topSpeed;
     aIn.aeroLoad = this.aeroLoad;
+    aIn.drsArmed = motion.aero.drsArmed;
     aIn.lateralG = this.lateralG;
     aIn.longitudinalG = this.longitudinalG;
     aIn.slipAngle = this.slipAngle;
@@ -441,9 +446,11 @@ export class Game {
     this.hudTelemetry.offroad = offroad;
     this.hudTelemetry.checkpoint = this.checkpoint;
     this.hudTelemetry.turn = turn;
+    this.hudTelemetry.drs = motion.aero.flap > 0 ? "OPEN" : motion.aero.drsArmed ? "ARMED" : "OFF";
     this.hudTelemetry.gearLabel = drivetrainFrame.gearLabel;
     this.hudTelemetry.revRatio = drivetrainFrame.rpmNorm;
     this.hud.update(this.hudTelemetry);
+    this.overlay.update(motion, dt);
 
     this.updateCamera(dt, motion.braking || this.dynamicsInput.drive < 0);
     if (this.checkpoint === this.stage.checkpointIndices.length && this.raceStarted) {
@@ -453,7 +460,7 @@ export class Game {
     this.checkFailure(dt, this.updatedNearest.distance, progress);
   }
 
-  private physicsTick(throttle: number, steerTarget: number, braking: number): void {
+  private physicsTick(throttle: number, steerTarget: number, braking: number, drs = false): void {
     this.stage.nearestInto(this.car.root.position, this.nearestIndex, this.nearest);
     const offroad = this.stage.surfaceGrip(this.nearest.index, this.nearest.side) < 0.7;
     // Rotate local hub offsets into the road plane. The center hint keeps
@@ -464,11 +471,13 @@ export class Game {
       this.hubPosition.copy(this.car.root.position)
         .addScaledVector(this.right, hub.x).addScaledVector(this.forward, -hub.z);
       this.stage.nearestInto(this.hubPosition, this.nearest.index, this.hubNearest);
+      this.dynamicsInput.roadHeights[i] = this.stage.contactHeight(this.hubPosition, this.hubNearest.index, this.hubNearest.side);
       this.dynamicsInput.grip[i] = this.stage.surfaceGrip(this.hubNearest.index, this.hubNearest.side);
     }
     const steerRate = this.pad ? 24 : braking ? 10 : 8.5;
     this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * STEP));
     this.dynamicsInput.started = this.raceStarted;
+    this.dynamicsInput.drs = drs;
     this.dynamicsInput.drive = this.raceStarted ? throttle : Math.max(0, throttle);
     this.dynamicsInput.steering = this.raceStarted ? this.steering : 0;
     this.dynamicsInput.braking = braking;
@@ -481,8 +490,11 @@ export class Game {
     this.lateralG = motion.lateralG;
     this.slipAngle = motion.slipAngle;
     this.aeroLoad = motion.aeroLoad;
+    // Integrate at the center of mass, then rotate the model origin around it.
+    const centerZ = this.formulaDynamics.centerZ;
+    this.car.root.position.addScaledVector(this.forward, -centerZ);
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.car.root.position.addScaledVector(this.formulaDynamics.velocity, STEP);
+    this.car.root.position.addScaledVector(this.formulaDynamics.velocity, STEP).addScaledVector(this.forward, centerZ);
 
     const prevIndex = this.nearestIndex;
     this.stage.nearestInto(this.car.root.position, this.nearest.index, this.updatedNearest);
@@ -649,6 +661,10 @@ export class Game {
     if (event.repeat || this.controlsDialog.open) return;
     const target = event.target as HTMLElement | null;
     if (event.code !== "Escape" && target?.closest(FORM_CONTROL_SELECTOR)) return;
+    if (this.running && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.code === "KeyV") this.overlay.flip();
+      if (event.code === "KeyF") this.overlay.freeze();
+    }
     if (event.code === "KeyC" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       this.toggleCamera();
       return;
@@ -714,6 +730,7 @@ export class Game {
     this.input.clear();
     this.cameraButton.removeEventListener("click", this.toggleCamera);
     document.body.classList.remove("onboard");
+    this.overlay.dispose();
     this.onboard?.dispose();
     this.car.dispose();
     this.speedEffect.dispose();

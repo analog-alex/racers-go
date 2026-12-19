@@ -78,6 +78,7 @@ export function switchReport(reportId: number, data: DataView, id: string): Pad 
     const right = data.getUint8(2), shared = data.getUint8(3), left = data.getUint8(4);
     set(0, right & 4); set(1, right & 8); // B, A
     set(3, right & 2); // X
+    set(5, right & 64); // R
     set(6, left & 128); set(7, right & 128); // ZL, ZR
     set(9, shared & 2); // +
     set(12, left & 2); set(13, left & 1); set(14, left & 8); set(15, left & 4);
