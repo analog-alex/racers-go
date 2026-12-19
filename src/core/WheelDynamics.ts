@@ -1,4 +1,8 @@
+import type { AidLevel } from "./DrivingAids";
+
 export const STEP = 1 / 240;
+export type AbsLevel = AidLevel;
+const ABS_TARGET = { low: 0.16, medium: 0.08, high: 0.04 };
 export const HUBS = ["FrontL", "FrontR", "RearL", "RearR"] as const;
 
 export interface Hub {
@@ -25,8 +29,11 @@ export class Wheel {
   omega = 0;
   normalLoad = 0;
   friction = 0;
+  gripLimit = 0;
   driveTorque = 0;
   brakeCapacity = 0;
+  brakeLimit = 0;
+  absActive = false;
   brakeTorque = 0;
   contactForce = 0;
   lateralForce = 0;
@@ -64,21 +71,51 @@ export interface ChassisMotion {
   yawInertia: number;
 }
 
+// Keep the rolling constraint at low speeds. Beyond peak slip the tread
+// slides, losing up to 14% of its grip at full lock or heavy wheelspin.
+function slidingGrip(slip: number, speed: number): number {
+  const excess = Math.max(0, Math.min(1, (Math.abs(slip) - 0.10) / 0.90));
+  return 1 - 0.14 * excess * (2 - excess) * Math.min(1, Math.max(0, speed - 1) / 2);
+}
+
+/** Limit the caliper torque, never the wheel speed. The road and drivetrain
+ * supply the reaction torque. Feed back tread speed error to let each disc
+ * recover independently as grip and vertical load change. */
+function regulatedTorque(w: Wheel, level: AbsLevel, along: number, across: number): number {
+  const speed = Math.abs(along);
+  // Let the brakes stop and hold the car at walking speed.
+  if (level === "off" || !w.brakeCapacity || !w.normalLoad || speed < 2) return w.brakeCapacity;
+  const direction = Math.sign(along);
+  const r = w.hub.radius;
+  const tread = w.omega * r * direction;
+  const error = tread - speed * (1 - ABS_TARGET[level]);
+  // A tire sliding sideways cannot supply its entire grip longitudinally.
+  const reaction = w.gripLimit * r / Math.hypot(1, across / (speed * Math.max(0.07, ABS_TARGET[level])));
+  const limit = Math.max(0, reaction + direction * w.driveTorque + w.inertia * error / (r * 0.018));
+  return Math.min(w.brakeCapacity, limit);
+}
+
 /**
  * Each contact sees translation and rotation of the chassis. Revisit all
  * four contacts as their impulses change those shared velocities. The
  * straight-line test rig constrains lateral and angular motion.
  */
 export function solveWheels(wheels: Wheel[], speed: number, mass: number, dt: number,
-                            chassis?: ChassisMotion): number {
+                            chassis?: ChassisMotion, abs: AbsLevel = "off"): number {
   let side = chassis?.rightSpeed ?? 0;
   let yaw = chassis?.yawRate ?? 0;
   const invYaw = chassis ? 1 / chassis.yawInertia : 0;
-  for (const w of wheels) w.impulse = w.sideImpulse = 0;
+  for (const w of wheels) {
+    w.impulse = w.sideImpulse = 0;
+    const along = speed * w.cos - side * w.sin + yaw * w.forwardArm;
+    w.gripLimit = w.friction * w.normalLoad * slidingGrip(w.slipRatio, Math.abs(along));
+    w.brakeLimit = regulatedTorque(w, abs, along, speed * w.sin + side * w.cos + yaw * w.sideArm);
+    w.absActive = w.brakeLimit < w.brakeCapacity;
+  }
 
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 8; pass++) {
     for (const w of wheels) {
-      const capacity = w.friction * w.normalLoad * dt;
+      const capacity = w.gripLimit * dt;
       if (capacity <= 0) continue;
       const { cos, sin, forwardArm, sideArm } = w;
       const r = w.hub.radius;
@@ -87,7 +124,7 @@ export function solveWheels(wheels: Wheel[], speed: number, mass: number, dt: nu
       const local = speed * cos - side * sin + yaw * forwardArm - w.impulse * inverseMass;
       const across = speed * sin + side * cos + yaw * sideArm - w.sideImpulse * inverseSideMass;
       const momentum = w.omega * w.inertia + w.driveTorque * dt;
-      const brake = w.brakeCapacity * dt;
+      const brake = w.brakeLimit * dt;
 
       // Try a stationary disc first. If the caliper cannot hold it,
       // solve the rolling constraint with the brake at its torque limit.
@@ -131,7 +168,7 @@ export function solveWheels(wheels: Wheel[], speed: number, mass: number, dt: nu
 
   for (const w of wheels) {
     const momentum = w.omega * w.inertia + w.driveTorque * dt - w.impulse * w.hub.radius;
-    const brakeImpulse = limit(-momentum, w.brakeCapacity * dt);
+    const brakeImpulse = limit(-momentum, w.brakeLimit * dt);
     w.omega = (momentum + brakeImpulse) / w.inertia;
     w.angle += w.omega * dt;
     w.brakeTorque = brakeImpulse / dt;

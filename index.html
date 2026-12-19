@@ -204,6 +204,11 @@
       </div>
 
       <div id="countdown" aria-live="polite"></div>
+      <div id="aid-status">
+        <span id="abs-status" hidden>ABS</span>
+        <span id="traction-status" hidden>TC</span>
+        <span id="stability-status" hidden>ESC</span>
+      </div>
 
       <div class="speed-card glass-card">
         <span>Speed</span>
@@ -272,29 +277,64 @@
     <dialog id="control-settings" aria-labelledby="control-title">
       <form method="dialog">
         <p class="setup-kicker">Racers Go / Settings</p>
-        <h2 id="control-title">Driver controls</h2>
-        <div class="device-picker" role="group" aria-label="Driving device">
-          <button type="button" data-device="keyboard" aria-pressed="true">
-            <svg viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <rect x="1" y="2" width="30" height="18" rx="3"/><path d="M5 7h22M5 11h22" stroke-dasharray="2 2"/><path d="M9 15h14"/>
-            </svg>Keyboard
-          </button>
-          <button type="button" data-device="controller" aria-pressed="false">
-            <svg viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M10 3c-4-1-6 1-7 5L1.5 16c-.7 5 4 6 7 2l2-3h11l2 3c3 4 7.7 3 7-2L29 8c-1-4-3-6-7-5L16 4Z"/><path d="M6 9h6M9 6v6M20 10h2M24 7h2"/>
-            </svg>Controller
-          </button>
+        <h2 id="control-title">Driver settings</h2>
+        <div class="settings-pages" role="group" aria-label="Settings section">
+          <button type="button" aria-controls="controls-panel" aria-pressed="true">Controls</button>
+          <button type="button" aria-controls="aids-panel" aria-pressed="false">Driving aids</button>
         </div>
-        <section id="keyboard-options">
-          <p>Hold a key to build pedal pressure. Set how long it takes to reach 100%.</p>
-          <label>Throttle <input type="range" min="100" max="1000" step="50" data-setting="throttleMs" /><output></output></label>
-          <label>Brake <input type="range" min="100" max="1000" step="50" data-setting="brakeMs" /><output></output></label>
+        <section id="controls-panel" aria-label="Controls">
+          <div class="device-picker" role="group" aria-label="Driving device">
+            <button type="button" data-device="keyboard" aria-pressed="true">
+              <svg viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="1" y="2" width="30" height="18" rx="3"/><path d="M5 7h22M5 11h22" stroke-dasharray="2 2"/><path d="M9 15h14"/>
+              </svg>Keyboard
+            </button>
+            <button type="button" data-device="controller" aria-pressed="false">
+              <svg viewBox="0 0 32 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M10 3c-4-1-6 1-7 5L1.5 16c-.7 5 4 6 7 2l2-3h11l2 3c3 4 7.7 3 7-2L29 8c-1-4-3-6-7-5L16 4Z"/><path d="M6 9h6M9 6v6M20 10h2M24 7h2"/>
+              </svg>Controller
+            </button>
+          </div>
+          <section id="keyboard-options">
+            <p>Hold W to build throttle. Tune Space under Driving aids.</p>
+            <label>Throttle <input type="range" min="100" max="1000" step="50" data-setting="throttleMs" /><output></output></label>
+          </section>
+          <section id="controller-options" hidden>
+            <p id="pad-status" role="status"></p>
+            <button type="button" id="connect-switch" hidden>Connect Switch Pro</button>
+            <label>Dead zone <input type="range" min="0" max="30" step="1" data-setting="deadzone" /><output></output></label>
+            <p>Adjust the dead zone to prevent drift. Use the D-pad and <span data-pad="A / ×" data-switch="B">A / ×</span> to navigate menus.</p>
+          </section>
         </section>
-        <section id="controller-options" hidden>
-          <p id="pad-status" role="status"></p>
-          <button type="button" id="connect-switch" hidden>Connect Switch Pro</button>
-          <label>Dead zone <input type="range" min="0" max="30" step="1" data-setting="deadzone" /><output></output></label>
-          <p>Adjust the dead zone to prevent drift. Use the D-pad and <span data-pad="A / ×" data-switch="B">A / ×</span> to navigate menus.</p>
+        <section id="aids-panel" aria-label="Driving aids" hidden>
+          <h3>Driving preset <span id="preset-name"></span></h3>
+          <div class="aid-picker" role="group" aria-label="Driving preset">
+            <button type="button" data-preset="simulation">Simulation</button>
+            <button type="button" data-preset="sport">Sport</button>
+            <button type="button" data-preset="balanced">Balanced</button>
+            <button type="button" data-preset="beginner">Beginner</button>
+          </div>
+          <div id="aid-levels"></div>
+          <p id="aid-help" aria-live="polite"></p>
+          <section id="keyboard-brakes">
+            <h3>Keyboard brake</h3>
+            <div class="brake-response">
+              <div>
+                <div class="aid-picker" role="group" aria-label="Brake curve">
+                  <button type="button" data-curve="linear">Linear</button>
+                  <button type="button" data-curve="progressive">Progressive</button>
+                </div>
+                <label>Apply <input type="range" min="100" max="1000" step="50" data-setting="brakeMs" /><output></output></label>
+                <label>Release <input type="range" min="0" max="300" step="25" data-setting="releaseMs" /><output></output></label>
+              </div>
+              <svg viewBox="0 0 120 90" aria-label="Brake pressure over time" role="img">
+                <path d="M5 5H115M5 40H115M5 75H115M5 5V75M60 5V75M115 5V75"/>
+                <polyline id="pressure-curve"/>
+                <text x="5" y="87">Press</text><text x="115" y="87" text-anchor="end">Lift</text>
+              </svg>
+            </div>
+          </section>
+          <p id="analog-help" hidden>Triggers keep their direct response. Presets also set keyboard brake timing.</p>
         </section>
         <section class="input-monitor" tabindex="0" autofocus aria-label="Test driving inputs">
           <h3>Live input</h3>
@@ -321,6 +361,7 @@
         <div class="result-panel glass-card">
           <span class="result-label">Your time</span>
           <strong id="final-time">00:00.000</strong>
+          <div id="lap-aids"></div>
           <div class="result-comparison">
             <span><i aria-hidden="true">◷</i> Best time <b id="final-best">00:00.000</b></span>
             <em id="finish-delta">First run</em>

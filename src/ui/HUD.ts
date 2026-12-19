@@ -1,4 +1,5 @@
 import { displayGear } from "../core/Cars";
+import { AID_KEYS, type AidKey, type AidLevel } from "../core/DrivingAids";
 import type { Stage } from "../scene/Stage";
 
 const required = <T extends Element>(selector: string): T => {
@@ -21,6 +22,9 @@ export interface HUDTelemetry {
   checkpoint: number;
   turn: number;
   drs?: "OFF" | "ARMED" | "OPEN";
+  absActive: boolean;
+  tractionActive: boolean;
+  stabilityActive: boolean;
   gearLabel?: string;
   revRatio?: number;
 }
@@ -45,6 +49,9 @@ export class HUD {
   private readonly cornerSpeed = this.cornerCall.querySelector<HTMLElement>("small");
   private readonly minimap = required<HTMLCanvasElement>("#minimap");
   private readonly drsStatus = required<HTMLElement>("#drs-status");
+  private readonly absStatus = required<HTMLElement>("#abs-status");
+  private readonly tractionStatus = required<HTMLElement>("#traction-status");
+  private readonly stabilityStatus = required<HTMLElement>("#stability-status");
   private readonly ersFill = required<HTMLElement>("#ers-fill");
   private readonly sector = required<HTMLElement>("#sector");
   private visible = false;
@@ -81,6 +88,7 @@ export class HUD {
     this.surface.classList.remove("danger");
     this.drsStatus.classList.remove("armed", "open");
     this.drsStatus.textContent = "OFF";
+    this.absStatus.hidden = this.tractionStatus.hidden = this.stabilityStatus.hidden = true;
     this.setCountdown("");
     const stored = Number(localStorage.getItem(`${stage.id}-best`));
     this.best.textContent = stored > 0 ? formatTime(stored) : "--:--.---";
@@ -100,6 +108,9 @@ export class HUD {
   }
 
   update(data: HUDTelemetry): void {
+    if (this.absStatus.hidden !== !data.absActive) this.absStatus.hidden = !data.absActive;
+    if (this.tractionStatus.hidden !== !data.tractionActive) this.tractionStatus.hidden = !data.tractionActive;
+    if (this.stabilityStatus.hidden !== !data.stabilityActive) this.stabilityStatus.hidden = !data.stabilityActive;
     const kmh = Math.round(Math.abs(data.speed) * 3.6);
     const absolute = Math.abs(data.speed);
     const speedText = String(kmh);
@@ -207,11 +218,25 @@ export class HUD {
     this.countdown.classList.toggle("active", text.length > 0);
   }
 
-  finish(seconds: number): { isBest: boolean; best: number; delta: number | null } {
+  finish(seconds: number, levels: Set<AidLevel>[]): { isBest: boolean; best: number; delta: number | null } {
     const previous = Number(localStorage.getItem(`${this.stage.id}-best`));
     const isBest = !previous || seconds < previous;
     const best = isBest ? seconds : previous;
-    if (isBest) localStorage.setItem(`${this.stage.id}-best`, String(seconds));
+    const labels: Record<AidKey, string> = {
+      abs: "ABS", tractionControl: "TC", corneringBrake: "Corner brake", stabilityControl: "ESC", steeringAssist: "Steering",
+    };
+    const aidsKey = `${this.stage.id}-best-aids`;
+    const absKey = `${this.stage.id}-best-abs`;
+    const summary = AID_KEYS.map((key, i) => `${labels[key]} ${[...levels[i]].join("/")}`).join(" · ");
+    if (isBest) {
+      localStorage.setItem(`${this.stage.id}-best`, String(seconds));
+      localStorage.setItem(aidsKey, summary);
+      localStorage.setItem(absKey, [...levels[AID_KEYS.indexOf("abs")]].join(" / "));
+    }
+    const legacy = localStorage.getItem(absKey);
+    const bestAids = localStorage.getItem(aidsKey) ?? (legacy ? `ABS ${legacy}` : "unrecorded");
+    required<HTMLElement>("#lap-aids").textContent = bestAids === summary
+      ? `Lap & best · ${summary}` : `Lap · ${summary}\nBest · ${bestAids}`;
     const bestText = formatTime(best);
     if (this.best.textContent !== bestText) this.best.textContent = bestText;
     return { isBest, best, delta: previous > 0 ? seconds - previous : null };

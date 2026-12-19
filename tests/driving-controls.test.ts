@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_CONTROLS, DriverControls } from "../src/core/Input";
+import { DRIVING_PRESETS, drivingPreset, DEFAULT_CONTROLS, DriverControls } from "../src/core/Input";
 import { FormulaDynamics } from "../src/core/FormulaDynamics";
 import { STEP } from "../src/core/WheelDynamics";
 
@@ -13,28 +13,52 @@ function pad(x: number, throttle: number, brake: number, reverse = false): Gamep
   } as Gamepad;
 }
 
-test("keyboard pedals ramp independently over elapsed time and release on key-up", () => {
+test("Simulation preserves linear keyboard pedals and instant release", () => {
+  const settings = { ...DEFAULT_CONTROLS, ...DRIVING_PRESETS.simulation };
   for (const hz of [30, 60, 120, 240]) {
     const controls = new DriverControls();
     const keys = new Set(["ArrowUp", "Space", "KeyA"]);
-    for (let i = 0; i < hz * 0.3; i++) controls.keyboard(keys, DEFAULT_CONTROLS, 1 / hz, 0);
+    for (let i = 0; i < hz * 0.3; i++) controls.keyboard(keys, settings, 1 / hz, 0);
     expect(controls.drive).toBeCloseTo(1);
     expect(controls.brake).toBeCloseTo(0.5);
     expect(controls.steering).toBe(1);
     keys.delete("ArrowUp");
-    controls.keyboard(keys, DEFAULT_CONTROLS, 0.5, 0);
+    controls.keyboard(keys, settings, 0.5, 0);
     expect(controls.drive).toBe(0);
     expect(controls.brake).toBe(1);
     keys.clear();
-    controls.keyboard(keys, DEFAULT_CONTROLS, STEP, 0);
+    controls.keyboard(keys, settings, STEP, 0);
     expect(controls.brake).toBe(0);
     expect(controls.steering).toBe(0);
   }
 });
 
+test("progressive braking builds quickly, eases off and resumes from a partial press", () => {
+  const controls = new DriverControls();
+  const settings = { ...DEFAULT_CONTROLS, ...DRIVING_PRESETS.beginner };
+  const press = new Set(["Space"]);
+  const lift = new Set<string>();
+  for (const [seconds, pressure] of [[0.1, 0.4], [0.1, 0.7], [0.15, 0.9], [0.15, 1]]) {
+    controls.keyboard(press, settings, seconds, 30);
+    expect(controls.brake).toBeCloseTo(pressure);
+  }
+  controls.keyboard(lift, settings, 0.12, 30);
+  expect(controls.brake).toBeCloseTo(0.7);
+  controls.keyboard(press, settings, 0.15, 30);
+  expect(controls.brake).toBeCloseTo(0.9);
+  controls.keyboard(lift, settings, 0.2, 30);
+  expect(controls.brake).toBe(0);
+  controls.keyboard(press, settings, 0.5, 30);
+  controls.reset();
+  controls.keyboard(lift, settings, STEP, 30);
+  expect(controls.brake).toBe(0);
+  expect(drivingPreset(DEFAULT_CONTROLS)).toBe("balanced");
+  expect(drivingPreset({ ...settings, releaseMs: 125 })).toBe("custom");
+});
+
 test("configured response times also apply to braking into reverse", () => {
   const controls = new DriverControls();
-  const settings = { ...DEFAULT_CONTROLS, brakeMs: 400, throttleMs: 200 };
+  const settings = { ...DEFAULT_CONTROLS, brakeMs: 400, throttleMs: 200, brakeCurve: "linear" as const };
   const keys = new Set(["KeyS"]);
   controls.keyboard(keys, settings, 0.1, 15);
   expect(controls.drive).toBe(0);

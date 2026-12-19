@@ -1,14 +1,44 @@
 import { Controller, type Pad } from "./Controller";
+import { AID_KEYS, AID_LEVELS, NO_AIDS, type DrivingAids } from "./DrivingAids";
 
-export interface ControlSettings {
+interface DrivingSettings extends DrivingAids {
+  brakeMs: number;
+  releaseMs: number;
+  brakeCurve: "linear" | "progressive";
+}
+
+export const DRIVING_PRESETS = {
+  simulation: {
+    brakeMs: 600, releaseMs: 0, brakeCurve: "linear", ...NO_AIDS,
+  },
+  sport: {
+    brakeMs: 300, releaseMs: 75, brakeCurve: "progressive", abs: "low", corneringBrake: "off",
+    tractionControl: "low", steeringAssist: "off", stabilityControl: "off",
+  },
+  balanced: {
+    brakeMs: 350, releaseMs: 150, brakeCurve: "progressive", abs: "medium", corneringBrake: "low",
+    tractionControl: "medium", steeringAssist: "low", stabilityControl: "off",
+  },
+  beginner: {
+    brakeMs: 500, releaseMs: 200, brakeCurve: "progressive", abs: "high", corneringBrake: "high",
+    tractionControl: "high", steeringAssist: "medium", stabilityControl: "medium",
+  },
+} as const satisfies Record<string, DrivingSettings>;
+
+export function drivingPreset(settings: DrivingSettings): string {
+  return Object.entries(DRIVING_PRESETS).find(([, p]) =>
+    AID_KEYS.every(key => p[key] === settings[key]) && p.brakeCurve === settings.brakeCurve &&
+    p.brakeMs === settings.brakeMs && p.releaseMs === settings.releaseMs)?.[0] ?? "custom";
+}
+
+export interface ControlSettings extends DrivingSettings {
   device: "keyboard" | "controller";
   throttleMs: number;
-  brakeMs: number;
   deadzone: number;
 }
 
 export const DEFAULT_CONTROLS: ControlSettings = {
-  device: "keyboard", throttleMs: 300, brakeMs: 600, deadzone: 10,
+  device: "keyboard", throttleMs: 300, deadzone: 10, ...DRIVING_PRESETS.balanced,
 };
 
 const STORAGE_KEY = "racers-go:controls:v1";
@@ -18,15 +48,32 @@ function bounded(value: number, min: number, max: number, fallback = 0): number 
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
+export function parseControls(raw: Partial<ControlSettings>): ControlSettings {
+  const { throttleMs, brakeMs, releaseMs, deadzone } = DEFAULT_CONTROLS;
+  const settings: ControlSettings = {
+    ...DEFAULT_CONTROLS,
+    device: raw.device === "controller" ? "controller" : "keyboard",
+    throttleMs: bounded(raw.throttleMs ?? throttleMs, 100, 1000, throttleMs),
+    brakeMs: bounded(raw.brakeMs ?? brakeMs, 100, 1000, brakeMs),
+    releaseMs: bounded(raw.releaseMs ?? releaseMs, 0, 300, releaseMs),
+    brakeCurve: raw.brakeCurve === "linear" ? "linear" : "progressive",
+    deadzone: bounded(raw.deadzone ?? deadzone, 0, 30, deadzone),
+  };
+  // Carry phase-one presets forward. A custom setup keeps its original
+  // brake response and gets no additional intervention until opted in.
+  const previous = Object.values(DRIVING_PRESETS).find(p => p.abs === raw.abs &&
+    p.brakeMs === settings.brakeMs && p.releaseMs === settings.releaseMs && p.brakeCurve === settings.brakeCurve);
+  for (const key of AID_KEYS) {
+    const level = raw[key];
+    if (level && AID_LEVELS.includes(level)) settings[key] = level;
+    else if (raw.abs && key !== "abs") settings[key] = previous?.[key] ?? "off";
+  }
+  return settings;
+}
+
 export function loadControls(): ControlSettings {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    return {
-      device: raw.device === "controller" ? "controller" : "keyboard",
-      throttleMs: bounded(raw.throttleMs, 100, 1000, DEFAULT_CONTROLS.throttleMs),
-      brakeMs: bounded(raw.brakeMs, 100, 1000, DEFAULT_CONTROLS.brakeMs),
-      deadzone: bounded(raw.deadzone, 0, 30, DEFAULT_CONTROLS.deadzone),
-    };
+    return parseControls(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"));
   } catch {
     return { ...DEFAULT_CONTROLS };
   }
@@ -40,15 +87,22 @@ export function saveControls(settings: ControlSettings): void {
   }
 }
 
+// At 20%, 40% and 70% travel, request 40%, 70% and 90% pressure.
+export function brakePressure(t: number, curve: DrivingSettings["brakeCurve"]): number {
+  return curve === "linear" ? t
+    : Math.min(2 * t, 0.4 + (t - 0.2) * 1.5, 0.7 + (t - 0.4) * 2 / 3, 0.9 + (t - 0.7) / 3);
+}
+
 /** Signed drive and steering, independent brake pressure. Positive steering turns left. */
 export class DriverControls {
+  private brakeTravel = 0;
   drive = 0;
   steering = 0;
   brake = 0;
   drs = false;
 
   reset(): void {
-    this.drive = this.steering = this.brake = 0;
+    this.drive = this.steering = this.brake = this.brakeTravel = 0;
     this.drs = false;
   }
 
@@ -62,7 +116,12 @@ export class DriverControls {
     const accelerating = !changingDirection && direction !== 0 && !(back && brake);
     const previous = Math.sign(this.drive) === direction ? Math.abs(this.drive) : 0;
     this.drive = accelerating ? direction * Math.min(1, previous + dt * 1000 / settings.throttleMs) : 0;
-    this.brake = brake ? Math.min(1, this.brake + dt * 1000 / settings.brakeMs) : 0;
+    // Keep pedal travel continuous through repeated taps. Release completely
+    // at a direction change so residual pressure cannot block reverse.
+    if (brake) this.brakeTravel = Math.min(1, this.brakeTravel + dt * 1000 / settings.brakeMs);
+    else if (!settings.releaseMs || (direction && Math.abs(speed) <= 0.001)) this.brakeTravel = 0;
+    else this.brakeTravel = Math.max(0, this.brakeTravel - dt * 1000 / settings.releaseMs);
+    this.brake = brakePressure(this.brakeTravel, settings.brakeCurve);
     this.steering = Number(keys.has("KeyA") || keys.has("ArrowLeft"))
       - Number(keys.has("KeyD") || keys.has("ArrowRight"));
   }

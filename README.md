@@ -34,7 +34,9 @@ Open **Settings** from the main menu or briefing, or **Control settings** while 
 | Pause / resume | `Esc` | Menu / Options |
 | Navigate menus | Tab, Enter | D-pad, A / × |
 
-Keyboard throttle and brake pressure build as you hold a key. The defaults are 300 ms to full throttle and 600 ms to full braking. Release to lift off. A brief brake tap gives lighter pressure, while holding the key can lock the wheels.
+Keyboard throttle builds over 300 ms. Open **Settings → Driving aids** to choose Simulation, Sport, Balanced or Beginner. **Balanced** gives Space a progressive 350 ms press and a 150 ms release. Tap to trim speed, hold for a hard stop, then lift before turning in. **Simulation** turns all five aids off and restores the original linear 600 ms press and instant release.
+
+Each aid has Off, Low, Medium and High settings. **ABS** helps prevent wheel lock, **TC** reduces rear wheelspin and **ESC** helps catch slides. Their indicators light up during intervention. Cornering brake assist eases braking as you turn in. Steering assist softens keyboard turn-in and limits large steering inputs at speed. The finish screen compares the aid levels used on your lap with the circuit record. See [Driving aids](SIMULATION.md#driving-aids) for preset values and tuning.
 
 Analog controller triggers apply independent pressure. The default 10% steering dead zone can be adjusted to prevent drift. Focus the game and press a controller button to let the browser detect it. Disconnecting during a lap pauses the game so you can reconnect or switch to keyboard. The `R` restart and `M` mute shortcuts remain available in either mode.
 

@@ -1,9 +1,22 @@
 import { isSwitchPro } from "../core/Controller";
-import { DEFAULT_CONTROLS, saveControls, type Input } from "../core/Input";
+import { AID_KEYS, AID_LEVELS, type AidKey, type AidLevel } from "../core/DrivingAids";
+import { DRIVING_PRESETS, drivingPreset, brakePressure, DEFAULT_CONTROLS, saveControls, type Input } from "../core/Input";
+
+type Slider = "throttleMs" | "brakeMs" | "releaseMs" | "deadzone";
+const AID_COPY: Record<AidKey, [string, string]> = {
+  abs: ["Anti-lock brakes", "ABS eases brake pressure on individual wheels as they begin to lock."],
+  corneringBrake: ["Cornering brake", "Eases brake pressure as you turn in, leaving more grip for steering."],
+  tractionControl: ["Traction control", "TC cuts engine torque when either rear tire spins, then feeds power back in."],
+  steeringAssist: ["Steering assist", "Softens key presses and limits large steering inputs at speed."],
+  stabilityControl: ["Stability control", "ESC trims power and brakes the outside front wheel when the rear slides out."],
+};
 
 export class ControlMenu {
   readonly dialog = document.querySelector<HTMLDialogElement>("#control-settings")!;
   private readonly devices = this.dialog.querySelectorAll<HTMLButtonElement>("[data-device]");
+  private readonly pages = this.dialog.querySelectorAll<HTMLButtonElement>(".settings-pages button");
+  private readonly choices: NodeListOf<HTMLButtonElement>;
+  private readonly help = this.dialog.querySelector<HTMLElement>("#aid-help")!;
   private readonly sliders = this.dialog.querySelectorAll<HTMLInputElement>("[data-setting]");
   private readonly labels = Array.from(document.querySelectorAll<HTMLElement>("[data-pad]"),
     element => ({ element, keyboard: element.textContent }));
@@ -20,6 +33,16 @@ export class ControlMenu {
   private hadPad = false;
 
   constructor(private readonly input: Input) {
+    this.dialog.querySelector("#aid-levels")!.innerHTML = AID_KEYS.map(key => `
+      <div class="aid-row">
+        <span id="label-${key}">${AID_COPY[key][0]}</span>
+        <div class="aid-picker" role="group" aria-labelledby="label-${key}">
+          ${AID_LEVELS.map(level =>
+            `<button type="button" data-aid="${key}" data-level="${level}">${level}</button>`).join("")}
+        </div>
+      </div>`).join("");
+    this.choices = this.dialog.querySelectorAll<HTMLButtonElement>(".aid-picker button");
+    this.help.textContent = "Choose a preset or adjust each aid. Higher levels give more help.";
     document.querySelectorAll("[data-open-controls]").forEach(button => {
       button.addEventListener("click", () => this.open());
     });
@@ -38,10 +61,36 @@ export class ControlMenu {
       this.apply();
       this.monitor.focus({ preventScroll: true });
     }));
+    this.pages.forEach(button => button.addEventListener("click", event => {
+      this.showPage(button);
+      if (event.detail) this.monitor.focus({ preventScroll: true });
+    }));
+    this.choices.forEach(button => {
+      const { preset, aid, level, curve } = button.dataset;
+      const explain = () => {
+        if (aid) this.help.textContent = AID_COPY[aid as AidKey][1];
+        if (preset) this.help.textContent = "Presets set all five aids and the keyboard brake response.";
+        if (curve) this.help.textContent = "Progressive builds pressure faster on short taps. Linear builds evenly.";
+      };
+      button.addEventListener("focus", explain);
+      button.addEventListener("pointerenter", explain);
+      button.addEventListener("click", event => {
+        explain();
+        const settings = this.input.settings;
+        if (preset) Object.assign(settings, DRIVING_PRESETS[preset as keyof typeof DRIVING_PRESETS]);
+        if (aid) settings[aid as AidKey] = level as AidLevel;
+        if (curve) settings.brakeCurve = curve as typeof settings.brakeCurve;
+        this.input.clear();
+        saveControls(settings);
+        this.sync();
+        if (event.detail) this.monitor.focus({ preventScroll: true });
+      });
+    });
     this.sliders.forEach(slider => slider.addEventListener("input", () => {
-      const field = slider.dataset.setting as "throttleMs" | "brakeMs" | "deadzone";
+      const field = slider.dataset.setting as Slider;
       this.input.settings[field] = slider.valueAsNumber;
       this.showValue(slider);
+      this.syncAids();
       saveControls(this.input.settings);
     }));
     this.dialog.querySelector("#reset-controls")!.addEventListener("click", () => {
@@ -60,10 +109,18 @@ export class ControlMenu {
     if (this.dialog.open) return;
     this.input.clear();
     this.input.active = true;
+    this.showPage(this.pages[0]);
     this.dialog.showModal();
     this.lastTime = performance.now();
     cancelAnimationFrame(this.animation);
     this.pollMenu(this.lastTime);
+  }
+
+  private showPage(button: HTMLButtonElement): void {
+    for (const page of this.pages) {
+      page.setAttribute("aria-pressed", String(page === button));
+      document.getElementById(page.getAttribute("aria-controls")!)!.hidden = page !== button;
+    }
   }
 
   private apply(): void {
@@ -79,8 +136,11 @@ export class ControlMenu {
     this.devices.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.device === device)));
     document.querySelector<HTMLElement>("#keyboard-options")!.hidden = controller;
     document.querySelector<HTMLElement>("#controller-options")!.hidden = !controller;
+    document.querySelector<HTMLElement>("#keyboard-brakes")!.hidden = controller;
+    document.querySelector<HTMLElement>("#analog-help")!.hidden = !controller;
+    this.syncAids();
     this.sliders.forEach(slider => {
-      const field = slider.dataset.setting as "throttleMs" | "brakeMs" | "deadzone";
+      const field = slider.dataset.setting as Slider;
       slider.value = String(this.input.settings[field]);
       this.showValue(slider);
     });
@@ -88,6 +148,25 @@ export class ControlMenu {
       label.textContent = controller ? "Controller" : "Keyboard";
     });
     this.updateLabels(controller, false);
+  }
+
+  private syncAids(): void {
+    const settings = this.input.settings;
+    const preset = drivingPreset(settings);
+    for (const button of this.choices) {
+      const d = button.dataset;
+      const selected = d.aid ? settings[d.aid as AidKey] === d.level
+        : d.preset === preset || d.curve === settings.brakeCurve;
+      button.setAttribute("aria-pressed", String(selected));
+    }
+    this.dialog.querySelector("#preset-name")!.textContent = preset === "custom" ? "Custom" : "";
+    const { brakeMs, releaseMs, brakeCurve } = settings;
+    const point = (ms: number, t: number) =>
+      `${5 + 110 * ms / (brakeMs + releaseMs)},${75 - 70 * brakePressure(t, brakeCurve)}`;
+    const travel = [0, 0.2, 0.4, 0.7, 1];
+    const points = travel.map(t => point(t * brakeMs, t));
+    for (const t of travel.reverse()) points.push(point(brakeMs + (1 - t) * releaseMs, t));
+    this.dialog.querySelector("#pressure-curve")!.setAttribute("points", points.join(" "));
   }
 
   private updateLabels(controller: boolean, switchLayout: boolean): void {

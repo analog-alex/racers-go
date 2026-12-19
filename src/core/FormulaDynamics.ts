@@ -1,11 +1,12 @@
 import { MathUtils, Vector3 } from "three";
 import { Aerodynamics } from "./Aerodynamics";
+import { assistedSteering, cornerBrakeReduction, stabilityCorrection, tractionCut, type DrivingAids } from "./DrivingAids";
 import { Drivetrain, type DrivetrainFrame } from "./Drivetrain";
 import { POWERTRAINS, type PowertrainSpec } from "./Powertrains";
 import { Suspension } from "./Suspension";
 import { createWheels, solveWheels, STEP, type Hub, type Wheel } from "./WheelDynamics";
 
-export interface FormulaDynamicsInput {
+export interface FormulaDynamicsInput extends Partial<DrivingAids> {
   dt: number;
   drive: number;
   steering: number;
@@ -40,6 +41,12 @@ export interface VehicleFrame extends FormulaDynamicsResult {
   steeringAngle: number;
   braking: boolean;
   brakePressure: number;
+  absActive: boolean;
+  tractionCut: number;
+  stabilityCorrection: number;
+  cornerBrakeReduction: number;
+  steeringReduction: number;
+  steering: number;
   lockup: number;
   spin: number;
   wheels: readonly Wheel[];
@@ -69,7 +76,8 @@ export class FormulaDynamics {
       heading: 0, speed: 0, aeroLoad: 0, longitudinalG: 0, lateralG: 0, slipAngle: 0,
       aero: new Aerodynamics(), frontClearance: this.suspension.frontClearance, rearClearance: this.suspension.rearClearance,
       yawRate: 0, pitch: 0, roll: 0, bodyHeight: 0,
-      steeringAngle: 0, braking: false, brakePressure: 0, lockup: 0, spin: 0,
+      steeringAngle: 0, braking: false, brakePressure: 0, absActive: false, lockup: 0, spin: 0,
+      tractionCut: 0, stabilityCorrection: 0, cornerBrakeReduction: 0, steeringReduction: 0, steering: 0,
       wheels: this.wheels, drivetrain: this.drivetrain.frame,
     };
   }
@@ -109,17 +117,26 @@ export class FormulaDynamics {
     const speed = Math.abs(initial);
     const { wheels, mass, result } = this;
     const steeringBlend = MathUtils.smoothstep(speed, 12, input.topSpeed);
-    const steeringAngle = input.steering * MathUtils.lerp(0.3, 0.072, steeringBlend);
+    result.steering = assistedSteering(input.steering, initial, input.steeringAssist);
+    result.steeringReduction = input.steering ? 1 - result.steering / input.steering : 0;
+    const steeringAngle = result.steering * MathUtils.lerp(0.3, 0.072, steeringBlend);
     const started = input.started ?? true;
     const reversingDirection = (input.drive < 0 && initial > 0.001) || (input.drive > 0 && initial < -0.001);
     const pressure = started ? MathUtils.clamp(Math.max(Number(input.braking),
       reversingDirection ? Math.abs(input.drive) : 0), 0, 1) : 0;
-    const braking = pressure > 0;
+    const pedal = pressure > 0;
+    result.cornerBrakeReduction = pedal ? cornerBrakeReduction(result.steering, initial, input.corneringBrake) : 0;
+    const correction = result.stabilityCorrection = started
+      ? stabilityCorrection(wheels, initial, this.motion.yawRate, input.stabilityControl) : 0;
+    const braking = pedal || correction !== 0;
     // S/Down requests reverse only after stopping. W and Space may overlap.
-    const drive = braking && (input.drive < 0 || initial < -0.001) ? 0 : input.drive;
+    const drive = pedal && (input.drive < 0 || initial < -0.001) ? 0 : input.drive;
+    result.tractionCut = started && !reversingDirection
+      ? tractionCut(wheels, result.tractionCut, drive, input.tractionControl) : 0;
+    const torqueCut = Math.max(result.tractionCut, drive > 0 ? 0.85 * Math.abs(correction) : 0);
     const left = wheels[2], right = wheels[3];
-    const gearbox = this.drivetrain.step(STEP, initial, drive, braking, started,
-      (left.omega + right.omega) / 2, left.inertia + right.inertia);
+    const gearbox = this.drivetrain.step(STEP, initial, drive, pedal, started,
+      (left.omega + right.omega) / 2, left.inertia + right.inertia, torqueCut);
 
     const suspension = this.suspension;
     const { aero } = result;
@@ -131,15 +148,21 @@ export class FormulaDynamics {
     result.pitch = suspension.pitch;
     result.roll = suspension.roll;
     result.bodyHeight = suspension.height + suspension.centerZ * suspension.pitch;
-    const brakeTorque = 13500 * pressure;
+    const brakeTorque = 13500 * pressure * (1 - result.cornerBrakeReduction);
     const bias = MathUtils.clamp(this.brakeBias, 0, 1);
     let contacts = 0;
+    result.absActive = false;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
       if (w.normalLoad > 0) contacts++;
       w.friction = 2.15 * (input.grip?.[i] ?? (input.offroad ? 0.42 : 1));
       w.driveTorque = w.front ? 0 : gearbox.axleTorque / 2;
       w.brakeCapacity = brakeTorque * (w.front ? bias : 1 - bias) / 2;
+      if (correction && i === (correction > 0 ? 1 : 0)) {
+        const available = w.normalLoad * w.friction * w.hub.radius;
+        const extra = Math.max(0, Math.min(3780, 0.85 * available) - w.brakeCapacity);
+        w.brakeCapacity += extra * Math.abs(correction);
+      }
       w.steer(w.front ? steeringAngle : 0, suspension.centerZ);
     }
 
@@ -152,7 +175,7 @@ export class FormulaDynamics {
     const freeSide = initialSide + aero.sideForce * STEP / mass;
     motion.rightSpeed = freeSide;
     motion.yawRate += aero.yawMoment * STEP / motion.yawInertia;
-    const forwardSpeed = solveWheels(wheels, coasting, mass, STEP, motion);
+    const forwardSpeed = solveWheels(wheels, coasting, mass, STEP, motion, input.abs);
     this.forwardAcceleration = (forwardSpeed - coasting) / STEP;
     this.rightAcceleration = (motion.rightSpeed - freeSide) / STEP;
     this.velocity.copy(this.forward).multiplyScalar(forwardSpeed).addScaledVector(this.right, motion.rightSpeed);
@@ -165,6 +188,7 @@ export class FormulaDynamics {
     result.lockup = result.spin = 0;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
+      if (w.absActive) result.absActive = true;
       if (braking) result.lockup = Math.max(result.lockup, Math.min(1, -w.slipRatio));
       if (i >= 2) {
         const tread = w.omega * w.hub.radius;
