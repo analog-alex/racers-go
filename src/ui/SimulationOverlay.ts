@@ -16,6 +16,7 @@ export class SimulationOverlay {
   private readonly columns: HTMLElement[];
   private readonly values: HTMLElement[];
   private readonly chassis: HTMLElement[];
+  private readonly aids: HTMLElement[];
   private readonly aero: HTMLElement[];
   private readonly contributions: HTMLElement[];
   private held = false;
@@ -38,11 +39,16 @@ export class SimulationOverlay {
         <div class="air-sources">${["Front wing", "Floor", "Rear wing"].map(label =>
           `<span>${label} <b></b></span>`).join("")}</div>
       </section>
+      <div class="aid-readings" aria-label="Driving aid interventions">
+        ${["TC cut", "Brake trim", "Steer trim", "ESC"].map(label =>
+          `<span>${label}<b></b></span>`).join("")}
+      </div>
       <footer>${["Yaw °/s", "Pitch °", "Roll °", "Brake %"].map(label =>
         `<span>${label}<b></b></span>`).join("")}</footer>`;
     this.columns = Array.from(this.root.querySelectorAll("thead th:not(:first-child)"));
     this.values = Array.from(this.root.querySelectorAll("td"));
     this.chassis = Array.from(this.root.querySelectorAll("footer b"));
+    this.aids = Array.from(this.root.querySelectorAll(".aid-readings b"));
     this.aero = Array.from(this.root.querySelectorAll(".air-loads b"));
     this.contributions = Array.from(this.root.querySelectorAll(".air-split i"));
     this.hold = this.root.querySelector("button")!;
@@ -84,13 +90,13 @@ export class SimulationOverlay {
     this.remaining += 1 / 15;
     frame.wheels.forEach((w, i) => {
       const col = this.columns[i];
-      const grip = w.normalLoad * w.friction;
+      const grip = w.gripLimit;
       const used = grip ? Math.hypot(w.contactForce, w.lateralForce) / grip : 0;
       const lock = w.slipRatio < -0.9 && frame.braking;
-      col.dataset.state = !grip || lock ? "alert" : used > 0.94 ? "limit" : "normal";
+      col.dataset.state = !grip || lock ? "alert" : w.absActive || used > 0.94 ? "limit" : "normal";
       col.style.setProperty("--force-x", (grip ? 50 * w.lateralForce / grip : 0) + "%");
       col.style.setProperty("--force-y", (grip ? -50 * w.contactForce / grip : 0) + "%");
-      col.querySelector("b")!.textContent = !grip ? "AIR" : lock ? "LOCK" : Math.round(100 * used) + "%";
+      col.querySelector("b")!.textContent = !grip ? "AIR" : lock ? "LOCK" : w.absActive ? "ABS" : Math.round(100 * used) + "%";
       const values = [w.normalLoad, w.slipRatio * 100, w.slipAngle * degrees, w.contactForce,
         w.lateralForce, Math.abs(w.brakeTorque), w.travel * 1000];
       values.forEach((value, row) => {
@@ -106,6 +112,11 @@ export class SimulationOverlay {
       this.aero[4 + i].textContent = Math.round(force) + " N";
       this.contributions[i].style.width = (a.downforce > 1 ? 100 * force / a.downforce : 0) + "%";
     });
+    [frame.tractionCut, frame.cornerBrakeReduction, frame.steeringReduction].forEach((value, i) => {
+      this.aids[i].textContent = Math.round(100 * value) + "%";
+    });
+    const correction = frame.stabilityCorrection;
+    this.aids[3].textContent = Math.abs(correction) < 0.01 ? "—" : correction > 0 ? "FR" : "FL";
     [frame.yawRate, frame.pitch, frame.roll, frame.brakePressure].forEach((value, i) => {
       this.chassis[i].textContent = i === 3 ? String(Math.round(value * 100)) : decimal(value * degrees);
     });

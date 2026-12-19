@@ -102,7 +102,7 @@ export class Drivetrain {
   }
 
   step(dt: number, speed: number, drive: number, braking: boolean, started: boolean,
-       carrierOmega: number, rearInertia: number): DrivetrainFrame {
+       carrierOmega: number, rearInertia: number, torqueCut = 0): DrivetrainFrame {
     const { frame: f, spec } = this;
     f.carrierOmega = carrierOmega;
     this.dwell = Math.max(0, this.dwell - dt);
@@ -114,7 +114,7 @@ export class Drivetrain {
     const target = clamp(f.gear === -1 ? -drive : drive, 0, 1);
     const previous = this.pedal;
     this.pedal += (target - previous) * (1 - Math.exp(-dt / (target > previous ? 0.075 : 0.055)));
-    f.load = Math.max(this.pedal, 0.9 * f.blipRemaining / spec.blipDurationSec);
+    f.load = Math.max(this.pedal * (1 - torqueCut), 0.9 * f.blipRemaining / spec.blipDurationSec);
     if (spec.hasTurbo) {
       const boost = f.load * Math.pow(f.rpmNorm, 0.75);
       const lift = (this.pedal - previous) / dt < -4.5;
@@ -145,7 +145,9 @@ export class Drivetrain {
     const capacity = !ratio || shifting ? 0 : engagement * Math.min(520, torqueLimit / Math.abs(ratio));
     const inverseInertia = 1 / CRANK_INERTIA + ratio * ratio / rearInertia;
     const syncTorque = (freeOmega - carrierOmega * ratio) / (dt * inverseInertia);
-    f.clutchTorque = clamp(syncTorque, -capacity, capacity);
+    // Limit positive crank torque through the clutch as well as combustion.
+    // A revving engine can still spin a tire on launch with the fuel cut.
+    f.clutchTorque = clamp(syncTorque, -capacity, capacity * (1 - torqueCut));
     f.axleTorque = f.clutchTorque * ratio;
 
     const redline = started ? spec.redlineRpm : spec.idleRpm + (spec.redlineRpm - spec.idleRpm) * 0.42;

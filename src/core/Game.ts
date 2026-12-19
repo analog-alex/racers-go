@@ -29,6 +29,7 @@ import { AeroState, type AeroInput } from "../audio/aero";
 import { AmbienceState, type AmbienceInput } from "../audio/ambience";
 import { getAudioEngine } from "../audio/AudioEngine";
 import { STEP } from "./WheelDynamics";
+import { AID_KEYS, NO_AIDS, steeringRate, type AidLevel } from "./DrivingAids";
 import { OffCourseDirector, StartLightDirector, type StartCue } from "../audio/events";
 import { POWERTRAINS } from "./Powertrains";
 import { SurfaceState, type SurfaceInput } from "../audio/surfaces";
@@ -115,6 +116,10 @@ export class Game {
   private readonly cameraTravel = new Vector3();
   private readonly topSpeed = 94;
   private readonly formulaDynamics: FormulaDynamics;
+  private readonly lapAids = AID_KEYS.map(() => new Set<AidLevel>());
+  private absIndicatorTime = 0;
+  private tractionIndicatorTime = 0;
+  private stabilityIndicatorTime = 0;
   private readonly hubPosition = new Vector3();
   private readonly hubNearest = { index: 0, distance: 0, side: 0 };
   private readonly dynamicsInput = {
@@ -126,10 +131,14 @@ export class Game {
     drive: 0,
     steering: 0,
     braking: 0,
+    ...NO_AIDS,
     offroad: false,
     topSpeed: 0,
   };
   private readonly hudTelemetry: HUDTelemetry = {
+    absActive: false,
+    tractionActive: false,
+    stabilityActive: false,
     speed: 0,
     elapsed: 0,
     progress: 0,
@@ -144,6 +153,7 @@ export class Game {
   private heading: number;
   private speed = 0;
   private steering = 0;
+  private steeringRequest = 0;
   private longitudinalG = 0;
   private lateralG = 0;
   private slipAngle = 0;
@@ -353,6 +363,11 @@ export class Game {
       else this.audio.launch();
     }
 
+    for (let i = 0; i < AID_KEYS.length; i++) {
+      const key = AID_KEYS[i];
+      this.dynamicsInput[key] = this.input.settings[key];
+      if (this.raceStarted) this.lapAids[i].add(this.input.settings[key]);
+    }
     for (let ticks = this.formulaDynamics.beginFrame(dt); ticks > 0; ticks--) {
       const controls = this.input.sample(STEP, this.speed, this.pad);
       this.physicsTick(controls.drive, this.raceStarted ? controls.steering : 0, controls.brake, controls.drs);
@@ -447,6 +462,9 @@ export class Game {
     this.hudTelemetry.checkpoint = this.checkpoint;
     this.hudTelemetry.turn = turn;
     this.hudTelemetry.drs = motion.aero.flap > 0 ? "OPEN" : motion.aero.drsArmed ? "ARMED" : "OFF";
+    this.hudTelemetry.absActive = this.absIndicatorTime > 0;
+    this.hudTelemetry.tractionActive = this.tractionIndicatorTime > 0;
+    this.hudTelemetry.stabilityActive = this.stabilityIndicatorTime > 0;
     this.hudTelemetry.gearLabel = drivetrainFrame.gearLabel;
     this.hudTelemetry.revRatio = drivetrainFrame.rpmNorm;
     this.hud.update(this.hudTelemetry);
@@ -474,16 +492,24 @@ export class Game {
       this.dynamicsInput.roadHeights[i] = this.stage.contactHeight(this.hubPosition, this.hubNearest.index, this.hubNearest.side);
       this.dynamicsInput.grip[i] = this.stage.surfaceGrip(this.hubNearest.index, this.hubNearest.side);
     }
-    const steerRate = this.pad ? 24 : braking ? 10 : 8.5;
-    this.steering += (steerTarget - this.steering) * (1 - Math.exp(-steerRate * STEP));
+    const steerRate = steeringRate(this.steeringRequest, steerTarget, this.speed, !!braking, !!this.pad,
+      this.dynamicsInput.steeringAssist);
+    this.steeringRequest += (steerTarget - this.steeringRequest) * (1 - Math.exp(-steerRate * STEP));
     this.dynamicsInput.started = this.raceStarted;
     this.dynamicsInput.drs = drs;
     this.dynamicsInput.drive = this.raceStarted ? throttle : Math.max(0, throttle);
-    this.dynamicsInput.steering = this.raceStarted ? this.steering : 0;
+    this.dynamicsInput.steering = this.raceStarted ? this.steeringRequest : 0;
     this.dynamicsInput.braking = braking;
     this.dynamicsInput.offroad = offroad;
     this.dynamicsInput.topSpeed = this.topSpeed;
     const motion = this.formulaDynamics.step(this.heading, this.dynamicsInput);
+    this.steering = motion.steering;
+    // Keep brief interventions visible even when several ticks share a frame.
+    this.absIndicatorTime = motion.absActive ? 0.1 : motion.braking && this.dynamicsInput.abs !== "off"
+      ? Math.max(0, this.absIndicatorTime - STEP) : 0;
+    this.tractionIndicatorTime = motion.tractionCut > 0.01 ? 0.1 : Math.max(0, this.tractionIndicatorTime - STEP);
+    this.stabilityIndicatorTime = Math.abs(motion.stabilityCorrection) > 0.01
+      ? 0.1 : Math.max(0, this.stabilityIndicatorTime - STEP);
     this.heading = motion.heading;
     this.speed = motion.speed;
     this.longitudinalG = motion.longitudinalG;
@@ -637,7 +663,7 @@ export class Game {
     this.running = false;
     this.input.active = false;
     this.renderer.setAnimationLoop(null);
-    const result = this.hud.finish(this.elapsed);
+    const result = this.hud.finish(this.elapsed, this.lapAids);
     this.audio.hush();
     this.audio.finish(result.isBest, result.delta === null);
     this.hud.hide();
