@@ -14,7 +14,8 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
-import { connectedPad, type Input } from "./Input";
+import type { Pad } from "./Controller";
+import type { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
 import { onboardFov } from "../scene/TCam";
 import { Onboard } from "../scene/Onboard";
@@ -46,7 +47,7 @@ export class Game {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(62, 1, 0.1, 2400);
   private readonly controlsDialog = required<HTMLDialogElement>("#control-settings");
-  private pad: Gamepad | null = null;
+  private pad: Pad | null = null;
   private cameraHeld = false;
   private pauseHeld = false;
   private readonly stage: Stage;
@@ -311,7 +312,7 @@ export class Game {
   };
 
   private pollController(): void {
-    this.pad = this.input.settings.device === "controller" ? connectedPad() : null;
+    this.pad = this.input.settings.device === "controller" ? this.input.controller.current() : null;
     const camera = this.pad?.buttons[3]?.pressed ?? false;
     const pause = this.pad?.buttons[9]?.pressed ?? false;
     if (!this.controlsDialog.open) {
@@ -677,7 +678,7 @@ export class Game {
 
   resume(): void {
     if (!this.paused || this.disposed || this.controlsDialog.open) return;
-    if (this.input.settings.device === "controller" && !connectedPad()) {
+    if (this.input.settings.device === "controller" && !this.input.controller.current()) {
       required<HTMLButtonElement>("#pause-controls").click();
       return;
     }

@@ -2,7 +2,7 @@ import "./style.css";
 import { getAudioEngine } from "./audio/AudioEngine";
 import { AudioUI } from "./audio/AudioUI";
 import { Game } from "./core/Game";
-import { Input, connectedPad } from "./core/Input";
+import { Input } from "./core/Input";
 import { ControlMenu } from "./ui/ControlMenu";
 import { getCircuit, type CircuitDefinition } from "./core/Circuit";
 import { getCar, type CarDefinition } from "./core/Cars";
@@ -238,7 +238,7 @@ globalThis.addEventListener("keydown", (event) => {
 });
 startButton.addEventListener("click", () => {
   if (!game) return;
-  if (input.settings.device === "controller" && !connectedPad()) {
+  if (input.settings.device === "controller" && !input.controller.current()) {
     controls.open();
     return;
   }

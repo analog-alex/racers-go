@@ -21,7 +21,7 @@ Open **Settings** on the main menu or briefing, or **Control settings** while pa
 | Steer | A / D or ← / → | Left stick |
 | Stop, then reverse | Hold S or ↓ | Hold B / ○ and squeeze RT / R2 |
 
-Keyboard throttle reaches full travel in **300 ms** and braking in **600 ms** by default. Both times are adjustable. Controller triggers supply independent values from 0 to 100%. The default steering dead zone is **10%**. Disconnecting the controller pauses the lap.
+Keyboard throttle reaches full travel in **300 ms** and braking in **600 ms** by default. Both times are adjustable. Analog triggers supply independent values from 0 to 100%. The direct Switch Pro connection reports ZR and ZL as either 0% or 100%. The default steering dead zone is **10%**. Disconnecting the controller pauses the lap.
 
 Full pedal pressure requests **13,500 N·m** of total brake capacity, split **56% front / 44% rear**. If the brakes overcome the torque available at the tire contact, the wheel can stop while the car slides. Locked fronts reduce steering authority. Ease off to restore rolling grip. As speed drops, downforce falls, so the same brake pressure can lock a wheel later in a stop.
 

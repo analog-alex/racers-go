@@ -1,3 +1,5 @@
+import { Controller, type Pad } from "./Controller";
+
 export interface ControlSettings {
   device: "keyboard" | "controller";
   throttleMs: number;
@@ -38,17 +40,6 @@ export function saveControls(settings: ControlSettings): void {
   }
 }
 
-export function connectedPad(): Gamepad | null {
-  try {
-    for (const pad of navigator.getGamepads()) {
-      if (pad?.connected && pad.mapping === "standard") return pad;
-    }
-  } catch {
-    // Some browsers and embedded contexts restrict gamepad access.
-  }
-  return null;
-}
-
 /** Signed drive and steering, independent brake pressure. Positive steering turns left. */
 export class DriverControls {
   drive = 0;
@@ -73,7 +64,7 @@ export class DriverControls {
       - Number(keys.has("KeyD") || keys.has("ArrowRight"));
   }
 
-  controller(pad: Gamepad | null, settings: ControlSettings): void {
+  controller(pad: Pad | null, settings: ControlSettings): void {
     if (!pad) return this.reset();
     const x = bounded(pad.axes[0], -1, 1);
     const deadzone = settings.deadzone / 100;
@@ -87,10 +78,12 @@ export class DriverControls {
 export class Input {
   readonly settings = loadControls();
   readonly controls = new DriverControls();
+  readonly controller = new Controller();
   private readonly held = new Set<string>();
   active = false;
 
   constructor() {
+    if (this.settings.device === "controller") this.controller.restore();
     globalThis.addEventListener("keydown", this.onKeyDown);
     globalThis.addEventListener("keyup", this.onKeyUp);
     globalThis.addEventListener("blur", this.clear);
@@ -111,7 +104,7 @@ export class Input {
     this.held.delete(event.code);
   };
 
-  sample(dt: number, speed: number, pad: Gamepad | null): DriverControls {
+  sample(dt: number, speed: number, pad: Pad | null): DriverControls {
     if (this.settings.device === "controller") this.controls.controller(pad, this.settings);
     else this.controls.keyboard(this.held, this.settings, dt, speed);
     return this.controls;
@@ -123,6 +116,7 @@ export class Input {
   };
 
   dispose(): void {
+    this.controller.dispose();
     globalThis.removeEventListener("keydown", this.onKeyDown);
     globalThis.removeEventListener("keyup", this.onKeyUp);
     globalThis.removeEventListener("blur", this.clear);

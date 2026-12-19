@@ -35,7 +35,11 @@ Open **Settings** from the main menu or briefing, or **Control settings** while 
 
 Keyboard throttle and brake pressure build as you hold a key. The defaults are 300 ms to full throttle and 600 ms to full braking. Release to lift off. A brief brake tap gives lighter pressure, while holding the key can lock the wheels.
 
-Controller triggers apply independent pressure. The default 10% steering dead zone can be adjusted to prevent drift. If the controller is missing, press a button to let the browser detect it. The game expects a standard Gamepad API mapping. Disconnecting during a lap pauses the game so you can reconnect or switch to keyboard. The `R` restart and `M` mute shortcuts remain available in either mode.
+Analog controller triggers apply independent pressure. The default 10% steering dead zone can be adjusted to prevent drift. Focus the game and press a controller button to let the browser detect it. Disconnecting during a lap pauses the game so you can reconnect or switch to keyboard. The `R` restart and `M` mute shortcuts remain available in either mode.
+
+**Switch Pro and 8BitDo in Switch mode** — If the gamepad is missing in a browser with WebHID, open **Settings → Controller → Connect Switch Pro** on localhost or HTTPS. Select **Pro Controller**, move the left stick and check the live meters. The game reads input only and can reconnect to the approved pad when you restart a lap in the same tab. Choose **Disconnect Switch Pro** or **Keyboard** to close the direct connection.
+
+Use ZR for throttle, ZL for braking, A + ZR for reverse, X for the camera, + for pause and B to select. The direct Switch connection reports ZL and ZR as on/off buttons.
 
 Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
 

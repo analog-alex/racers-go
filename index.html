@@ -35,7 +35,7 @@
             <p class="menu-subtitle">One lap to set your fastest time.</p>
             <button id="main-start-button" class="start-control" type="button">
               <span>Enter the grid</span>
-              <small data-pad="A / ×">Enter</small>
+              <small data-pad="A / ×" data-switch="B">Enter</small>
               <b>↗</b>
             </button>
           </div>
@@ -43,11 +43,11 @@
         <section class="race-controls" aria-label="Controls guide">
           <div class="race-controls-heading"><span>Driver controls</span><i></i><span data-device-label>Keyboard</span></div>
           <div class="race-controls-grid">
-            <div class="race-control-card"><kbd data-pad="RT / R2">WASD</kbd><span>Drive</span><small data-pad="Steer with stick">Or arrow keys</small></div>
-            <div class="race-control-card"><kbd data-pad="Y / △">C</kbd><span>Camera</span><small>Chase / T-cam</small></div>
-            <div class="race-control-card"><kbd data-pad="LT / L2">SPACE</kbd><span>Brake</span><small data-pad="Analog trigger">Hold for more</small></div>
+            <div class="race-control-card"><kbd data-pad="RT / R2" data-switch="ZR">WASD</kbd><span>Drive</span><small data-pad="Steer with stick">Or arrow keys</small></div>
+            <div class="race-control-card"><kbd data-pad="Y / △" data-switch="X">C</kbd><span>Camera</span><small>Chase / T-cam</small></div>
+            <div class="race-control-card"><kbd data-pad="LT / L2" data-switch="ZL">SPACE</kbd><span>Brake</span><small data-pad="Analog trigger" data-switch="ZL button">Hold for more</small></div>
             <div class="race-control-card"><kbd>R</kbd><span>Reset lap</span><small>Same car</small></div>
-            <div class="race-control-card"><kbd data-pad="MENU">ESC</kbd><span>Pause</span><small>Resume</small></div>
+            <div class="race-control-card"><kbd data-pad="MENU" data-switch="+">ESC</kbd><span>Pause</span><small>Resume</small></div>
             <div class="race-control-card"><kbd>M</kbd><span>Sound</span><small>Mute / unmute</small></div>
           </div>
         </section>
@@ -154,13 +154,13 @@
           Start stage <span>↗</span>
         </button>
         <button id="camera-button" type="button" aria-pressed="false" aria-label="Toggle T-cam">
-          <kbd data-pad="Y / △">C</kbd> Camera <span>Chase</span>
+          <kbd data-pad="Y / △" data-switch="X">C</kbd> Camera <span>Chase</span>
         </button>
         <div class="start-controls">
-          <span><kbd data-pad="RT / R2">W / ↑</kbd> Accelerate</span>
+          <span><kbd data-pad="RT / R2" data-switch="ZR">W / ↑</kbd> Accelerate</span>
           <span><kbd data-pad="L stick">A D / ← →</kbd> Steer</span>
-          <span><kbd data-pad="LT / L2">Space</kbd> <span id="secondary-control-label">Brake</span></span>
-          <span><kbd data-pad="B / ○ + RT">S / ↓</kbd> Reverse</span>
+          <span><kbd data-pad="LT / L2" data-switch="ZL">Space</kbd> <span id="secondary-control-label">Brake</span></span>
+          <span><kbd data-pad="B / ○ + RT" data-switch="A + ZR">S / ↓</kbd> Reverse</span>
         </div>
       </section>
       <aside class="stage-stamp" aria-label="Stage information">
@@ -218,7 +218,7 @@
         </div>
       </div>
       <div class="corner-call" id="corner-call"><span>▲</span><b>FLAT</b><small>120</small></div>
-      <div class="control-tip"><kbd data-pad="LT / L2">Space</kbd><span id="control-tip-label">Brake</span></div>
+      <div class="control-tip"><kbd data-pad="LT / L2" data-switch="ZL">Space</kbd><span id="control-tip-label">Brake</span></div>
     </section>
 
     <main id="pause-screen" class="screen">
@@ -255,7 +255,7 @@
           </div>
           <p class="audio-hint">iPhone: no sound? Check the hardware silent switch.</p>
         </details>
-        <p><kbd data-pad="Menu">Esc</kbd> Resume · <kbd data-pad="Y / △">C</kbd> Camera · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</p>
+        <p><kbd data-pad="Menu" data-switch="+">Esc</kbd> Resume · <kbd data-pad="Y / △" data-switch="X">C</kbd> Camera · <kbd>M</kbd> Mute · <kbd>R</kbd> Restart</p>
       </section>
     </main>
 
@@ -282,16 +282,17 @@
         </section>
         <section id="controller-options" hidden>
           <p id="pad-status" role="status"></p>
+          <button type="button" id="connect-switch" hidden>Connect Switch Pro</button>
           <label>Dead zone <input type="range" min="0" max="30" step="1" data-setting="deadzone" /><output></output></label>
-          <p>Adjust the dead zone to prevent drift. Use the D-pad and A / × to navigate menus.</p>
+          <p>Adjust the dead zone to prevent drift. Use the D-pad and <span data-pad="A / ×" data-switch="B">A / ×</span> to navigate menus.</p>
         </section>
         <section class="input-monitor" tabindex="0" autofocus aria-label="Test driving inputs">
           <h3>Live input</h3>
-          <div><span>Throttle</span><kbd data-pad="RT / R2">W / ↑</kbd><i><b></b></i><output>0%</output></div>
-          <div><span>Brake</span><kbd data-pad="LT / L2">Space</kbd><i><b></b></i><output>0%</output></div>
+          <div><span>Throttle</span><kbd data-pad="RT / R2" data-switch="ZR">W / ↑</kbd><i><b></b></i><output>0%</output></div>
+          <div><span>Brake</span><kbd data-pad="LT / L2" data-switch="ZL">Space</kbd><i><b></b></i><output>0%</output></div>
           <div><span>Steer</span><kbd data-pad="L stick">A D / ← →</kbd><i><b></b></i><output>0%</output></div>
         </section>
-        <p class="setup-bindings"><kbd data-pad="B / ○ + RT">S / ↓</kbd> Reverse &nbsp; <kbd data-pad="Y / △">C</kbd> Camera &nbsp; <kbd data-pad="Menu">Esc</kbd> Pause</p>
+        <p class="setup-bindings"><kbd data-pad="B / ○ + RT" data-switch="A + ZR">S / ↓</kbd> Reverse &nbsp; <kbd data-pad="Y / △" data-switch="X">C</kbd> Camera &nbsp; <kbd data-pad="Menu" data-switch="+">Esc</kbd> Pause</p>
         <footer>
           <button type="button" id="reset-controls">Reset defaults</button>
           <button class="primary-button">Done</button>
