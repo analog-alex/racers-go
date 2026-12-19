@@ -1,7 +1,6 @@
 import {
   CanvasTexture,
   Group,
-  MathUtils,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -11,8 +10,9 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
+import { rigRearWing } from "./RearWing";
 import { liveries } from "./Livery";
-import { mountHardware, paintTyre, wheelDeflector, wheelHardware } from "./Wheels";
+import { mountHardware, paintTyre, rigSuspension, wheelDeflector, wheelHardware } from "./Wheels";
 import { HUBS, type Hub } from "../core/WheelDynamics";
 import type { VehicleFrame } from "../core/FormulaDynamics";
 
@@ -53,9 +53,10 @@ function template(car: CarDefinition): Promise<CarTemplate> {
       new MeshStandardMaterial({ map, transparent: true, depthWrite: false }),
     );
     lettering.position.set(0, 0.919, 2.499);
-    scene.getObjectByName("GEO-Chassis")!.add(lettering);
+    rigRearWing(scene.getObjectByName("GEO-Chassis")!, lettering);
     const front = scene.getObjectByName("GEO-FrontR")!;
     const rear = scene.getObjectByName("GEO-RearR")!;
+    rigSuspension(scene.getObjectByName("GEO-Chassis")!, front.position.z, rear.position.z);
     return { scene, deflector: wheelDeflector(front.userData.radius), hardware: wheelHardware(front, rear) };
   });
   templates.set(car.modelPath, pending);
@@ -89,9 +90,12 @@ function contactShadow() {
 export class RaceCar {
   readonly root = new Group();
   readonly chassis = new Group();
+  private flap?: Object3D;
   private rearLight?: MeshStandardMaterial;
   private readonly ground = new Group();
   private readonly wheels: Object3D[] = [];
+  private readonly links: number[][] = [];
+  private readonly shafts: (Mesh | undefined)[] = [];
   private readonly frontWheels: Object3D[] = [];
   private readonly tyreMaterials: MeshStandardMaterial[] = [];
   readonly hubs: Hub[] = [];
@@ -109,7 +113,9 @@ export class RaceCar {
     if (this.disposed || this.wheels.length) return;
     const model = scene.clone();
     this.chassis.add(model.getObjectByName("GEO-Chassis")!, model.getObjectByName("GEO-ExteriorCockpit")!);
+    this.flap = this.chassis.getObjectByName("DRS hinge");
     this.chassis.traverse((node) => {
+      if (node instanceof Mesh && node.morphTargetInfluences) this.links.push(node.morphTargetInfluences);
       if (node instanceof Mesh && node.material.name === "Rear LED") {
         // Only the light intensity changes per car. Never brighten the preview.
         this.rearLight = node.material = node.material.clone();
@@ -124,7 +130,7 @@ export class RaceCar {
       this.ground.add(axle);
       const { x, z } = axle.position;
       this.hubs.push({ x, z, radius: wheel.userData.radius });
-      mountHardware(hardware, axle, wheel, id.startsWith("Front"));
+      this.shafts.push(mountHardware(hardware, axle, wheel, id.startsWith("Front")));
       this.tyreMaterials.push(paintTyre(wheel, this.angularSpeeds[this.wheels.length]));
       this.wheels.push(wheel);
       if (id.startsWith("Front")) {
@@ -136,31 +142,41 @@ export class RaceCar {
     }
   }
 
-  // Keep the simulation origin fixed while the rendered car follows the road plane.
+  // Hub and sprung heights share the grid datum. Only the contact shadow
+  // follows the local road plane directly.
   align(height: number, slope: number, relativeHeading: number): void {
-    this.ground.position.y = height - this.root.position.y;
-    this.ground.rotation.x = slope * Math.cos(relativeHeading);
-    this.ground.rotation.z = slope * Math.sin(relativeHeading);
+    this.ground.position.y = 0.075 - this.root.position.y;
+    this.shadow.position.y = height - 0.075 + 0.012;
+    this.shadow.rotation.set(-Math.PI / 2 + slope * Math.cos(relativeHeading), 0, slope * Math.sin(relativeHeading), "ZXY");
   }
 
-  update(speed: number, steering: number, dt: number, elapsed: number, feedback?: VehicleFrame): void {
+  update(speed: number, steering: number, dt: number, _elapsed: number, feedback?: VehicleFrame): void {
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
       const state = feedback?.wheels[i];
       const omega = state?.omega ?? speed / wheel.userData.radius;
       this.angularSpeeds[i].value = Math.abs(omega);
       wheel.rotation.x = state ? -state.angle : wheel.rotation.x - omega * dt;
+      if (!state || !feedback) continue;
+      wheel.parent!.position.y = state.hub.radius + state.height;
+      for (const weights of this.links) weights[i] = state.travel;
+      const shaft = this.shafts[i];
+      if (shaft) {
+        const side = Math.sign(state.hub.x);
+        const length = Math.abs(state.hub.x) - 0.08;
+        const rise = -state.travel - side * length * feedback.roll;
+        // Cancel wheel roll before tilting, then spin around the shaft's own axis.
+        shaft.rotation.set(-wheel.rotation.x, -side * wheel.rotation.x,
+          side * (Math.PI / 2 - Math.atan2(rise, length)), "XZY");
+        shaft.scale.y = Math.hypot(length, rise) / length;
+      }
     }
     for (const wheel of this.frontWheels) wheel.rotation.y = feedback?.steeringAngle ?? steering * 0.38;
     if (!feedback) return;
+    if (this.flap) this.flap.rotation.x = 0.53 * feedback.aero.flap;
     if (this.rearLight) this.rearLight.emissiveIntensity = feedback.braking ? 5 : 0.85;
-    const vibration = Math.sin(elapsed * 44) * MathUtils.clamp(Math.abs(speed) / 94, 0, 1) * 0.003;
-    const body = this.chassis;
-    const follow = Math.min(1, dt * 12);
-    body.position.y += (-feedback.aeroLoad * 0.025 + vibration - body.position.y) * follow;
-    body.rotation.x += (MathUtils.clamp(feedback.longitudinalG * 0.005, -0.016, 0.016) - body.rotation.x) * follow;
-    body.rotation.z += (MathUtils.clamp(-feedback.lateralG * 0.0055, -0.028, 0.028) - body.rotation.z) * follow;
-    this.ground.rotation.y += (-feedback.slipAngle * 0.18 - this.ground.rotation.y) * follow;
+    this.chassis.position.y = feedback.bodyHeight;
+    this.chassis.rotation.set(feedback.pitch, 0, feedback.roll);
   }
 
   dispose(): void {
@@ -174,6 +190,6 @@ export class RaceCar {
     this.shadow.geometry.dispose();
     this.ground.clear();
     this.chassis.clear();
-    this.wheels.length = this.frontWheels.length = 0;
+    this.wheels.length = this.frontWheels.length = this.links.length = this.shafts.length = 0;
   }
 }

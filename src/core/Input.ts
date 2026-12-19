@@ -12,7 +12,7 @@ export const DEFAULT_CONTROLS: ControlSettings = {
 };
 
 const STORAGE_KEY = "racers-go:controls:v1";
-const KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD"]);
+const KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "KeyE"]);
 
 function bounded(value: number, min: number, max: number, fallback = 0): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -45,12 +45,15 @@ export class DriverControls {
   drive = 0;
   steering = 0;
   brake = 0;
+  drs = false;
 
   reset(): void {
     this.drive = this.steering = this.brake = 0;
+    this.drs = false;
   }
 
   keyboard(keys: ReadonlySet<string>, settings: ControlSettings, dt: number, speed: number): void {
+    this.drs = keys.has("KeyE");
     const forward = keys.has("KeyW") || keys.has("ArrowUp");
     const back = keys.has("KeyS") || keys.has("ArrowDown");
     const direction = Number(forward) - Number(back);
@@ -66,6 +69,7 @@ export class DriverControls {
 
   controller(pad: Pad | null, settings: ControlSettings): void {
     if (!pad) return this.reset();
+    this.drs = pad.buttons[5]?.pressed ?? false;
     const x = bounded(pad.axes[0], -1, 1);
     const deadzone = settings.deadzone / 100;
     this.steering = Math.abs(x) <= deadzone ? 0 : -Math.sign(x) * (Math.abs(x) - deadzone) / (1 - deadzone);

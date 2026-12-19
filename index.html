@@ -161,6 +161,7 @@
           <span><kbd data-pad="L stick">A D / ← →</kbd> Steer</span>
           <span><kbd data-pad="LT / L2" data-switch="ZL">Space</kbd> <span id="secondary-control-label">Brake</span></span>
           <span><kbd data-pad="B / ○ + RT" data-switch="A + ZR">S / ↓</kbd> Reverse</span>
+          <span><kbd data-pad="RB / R1" data-switch="R">E</kbd> Hold DRS</span>
         </div>
       </section>
       <aside class="stage-stamp" aria-label="Stage information">
@@ -191,6 +192,7 @@
         </div>
       </div>
 
+      <aside id="simulation" aria-label="Simulation debug overlay" hidden></aside>
       <div class="route-card glass-card">
         <canvas id="minimap" width="190" height="190" aria-label="Stage map"></canvas>
         <div class="route-label"><span id="checkpoint">START</span><small id="route-distance">5.9 KM</small></div>
@@ -228,6 +230,9 @@
         <button id="resume-button" class="primary-button" type="button">Keep driving</button>
         <button id="pause-controls" type="button" data-open-controls aria-haspopup="dialog">
           Control settings <b data-device-label>Keyboard</b>
+        </button>
+        <button id="simulation-toggle" type="button" aria-pressed="false" aria-keyshortcuts="V">
+          Simulation overlay · V <b>Off</b>
         </button>
         <details class="audio-panel" id="audio-panel">
           <summary><span>Sound mixer</span><b data-audio-summary>On · 60%</b></summary>
@@ -292,7 +297,7 @@
           <div><span>Brake</span><kbd data-pad="LT / L2" data-switch="ZL">Space</kbd><i><b></b></i><output>0%</output></div>
           <div><span>Steer</span><kbd data-pad="L stick">A D / ← →</kbd><i><b></b></i><output>0%</output></div>
         </section>
-        <p class="setup-bindings"><kbd data-pad="B / ○ + RT" data-switch="A + ZR">S / ↓</kbd> Reverse &nbsp; <kbd data-pad="Y / △" data-switch="X">C</kbd> Camera &nbsp; <kbd data-pad="Menu" data-switch="+">Esc</kbd> Pause</p>
+        <p class="setup-bindings"><kbd data-pad="B / ○ + RT" data-switch="A + ZR">S / ↓</kbd> Reverse &nbsp; <kbd data-pad="Y / △" data-switch="X">C</kbd> Camera &nbsp; <kbd data-pad="Menu" data-switch="+">Esc</kbd> Pause &nbsp; <kbd data-pad="RB / R1" data-switch="R">E</kbd> Hold DRS</p>
         <footer>
           <button type="button" id="reset-controls">Reset defaults</button>
           <button class="primary-button">Done</button>

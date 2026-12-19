@@ -1,6 +1,8 @@
 import { MathUtils, Vector3 } from "three";
+import { Aerodynamics } from "./Aerodynamics";
 import { Drivetrain, type DrivetrainFrame } from "./Drivetrain";
 import { POWERTRAINS, type PowertrainSpec } from "./Powertrains";
+import { Suspension } from "./Suspension";
 import { createWheels, solveWheels, STEP, type Hub, type Wheel } from "./WheelDynamics";
 
 export interface FormulaDynamicsInput {
@@ -12,7 +14,10 @@ export interface FormulaDynamicsInput {
   offroad: boolean;
   topSpeed: number;
   started?: boolean;
+  drs?: boolean;
   grip?: readonly number[];
+  /** Height of each tire's contact surface in metres above the level grid. */
+  roadHeights?: readonly number[];
 }
 
 export interface FormulaDynamicsResult {
@@ -25,6 +30,13 @@ export interface FormulaDynamicsResult {
 }
 
 export interface VehicleFrame extends FormulaDynamicsResult {
+  aero: Aerodynamics;
+  frontClearance: number;
+  rearClearance: number;
+  yawRate: number;
+  pitch: number;
+  roll: number;
+  bodyHeight: number;
   steeringAngle: number;
   braking: boolean;
   brakePressure: number;
@@ -34,7 +46,7 @@ export interface VehicleFrame extends FormulaDynamicsResult {
   drivetrain: DrivetrainFrame;
 }
 
-/** Four longitudinal tire contacts coupled to the existing planar steering model. */
+/** Planar rigid body coupled to the sprung chassis through the four tire loads. */
 export class FormulaDynamics {
   readonly velocity = new Vector3();
   readonly wheels = createWheels();
@@ -43,19 +55,27 @@ export class FormulaDynamics {
   brakeBias = 0.56;
   private readonly forward = new Vector3();
   private readonly right = new Vector3();
-  private yawRate = 0;
-  private frontLock = 0;
-  private acceleration = 0;
+  private readonly motion;
+  private readonly suspension;
+  private forwardAcceleration = 0;
+  private rightAcceleration = 0;
   private remainder = 0;
 
   constructor(spec: PowertrainSpec = POWERTRAINS.formula, readonly mass = 800) {
     this.drivetrain = new Drivetrain(spec);
+    this.motion = { yawRate: 0, rightSpeed: 0, yawInertia: mass * 1.85 };
+    this.suspension = new Suspension(mass);
     this.result = {
       heading: 0, speed: 0, aeroLoad: 0, longitudinalG: 0, lateralG: 0, slipAngle: 0,
+      aero: new Aerodynamics(), frontClearance: this.suspension.frontClearance, rearClearance: this.suspension.rearClearance,
+      yawRate: 0, pitch: 0, roll: 0, bodyHeight: 0,
       steeringAngle: 0, braking: false, brakePressure: 0, lockup: 0, spin: 0,
       wheels: this.wheels, drivetrain: this.drivetrain.frame,
     };
   }
+
+  get centerZ(): number { return this.suspension.centerZ; }
+  get yawInertia(): number { return this.motion.yawInertia; }
 
   configureHubs(hubs: readonly Hub[]): void {
     this.wheels.forEach((wheel, i) => { wheel.hub = hubs[i]; });
@@ -85,25 +105,11 @@ export class FormulaDynamics {
   step(heading: number, input: FormulaDynamicsInput) {
     this.setAxes(heading);
     const initial = this.velocity.dot(this.forward);
+    const initialSide = this.velocity.dot(this.right);
     const speed = Math.abs(initial);
-    const aeroLoad = MathUtils.clamp(speed / input.topSpeed, 0, 1) ** 2;
     const { wheels, mass, result } = this;
-    const wheelbase = wheels[2].hub.z - wheels[0].hub.z;
     const steeringBlend = MathUtils.smoothstep(speed, 12, input.topSpeed);
     const steeringAngle = input.steering * MathUtils.lerp(0.3, 0.072, steeringBlend);
-    const lateralLimit = input.offroad ? 7.5 : 13 + aeroLoad * 34;
-    const rawYawRate = initial / wheelbase * Math.tan(steeringAngle);
-    const yawLimit = lateralLimit / Math.max(6, speed);
-    const targetYawRate = MathUtils.clamp(rawYawRate, -yawLimit, yawLimit)
-      * (input.offroad ? 0.52 : 1) * (1 - 0.9 * this.frontLock);
-    const yawResponse = input.offroad ? 2.6 : 6.5 + aeroLoad * 5.5;
-    this.yawRate += (targetYawRate - this.yawRate) * (1 - Math.exp(-yawResponse * STEP));
-    if (speed < 0.35) this.yawRate *= Math.exp(-10 * STEP);
-    heading += this.yawRate * STEP;
-    this.setAxes(heading);
-    let longitudinal = this.velocity.dot(this.forward);
-    let lateral = this.velocity.dot(this.right);
-
     const started = input.started ?? true;
     const reversingDirection = (input.drive < 0 && initial > 0.001) || (input.drive > 0 && initial < -0.001);
     const pressure = started ? MathUtils.clamp(Math.max(Number(input.braking),
@@ -115,55 +121,62 @@ export class FormulaDynamics {
     const gearbox = this.drivetrain.step(STEP, initial, drive, braking, started,
       (left.omega + right.omega) / 2, left.inertia + right.inertia);
 
-    // Static weight, aerodynamic downforce and pitch transfer at 0.25 m CG height.
-    const weight = mass * 9.81;
-    const downforce = 10000 * aeroLoad;
-    const frontLoad = MathUtils.clamp(weight * 0.45 + downforce * 0.47
-      - mass * this.acceleration * 0.25 / wheelbase, 0, weight + downforce);
+    const suspension = this.suspension;
+    const { aero } = result;
+    aero.step(initial, initialSide, this.motion.yawRate, suspension,
+      started && !input.offroad && !braking, input.drs === true);
+    suspension.step(wheels, input.roadHeights, aero, this.forwardAcceleration, this.rightAcceleration);
+    result.frontClearance = suspension.frontClearance;
+    result.rearClearance = suspension.rearClearance;
+    result.pitch = suspension.pitch;
+    result.roll = suspension.roll;
+    result.bodyHeight = suspension.height + suspension.centerZ * suspension.pitch;
     const brakeTorque = 13500 * pressure;
     const bias = MathUtils.clamp(this.brakeBias, 0, 1);
+    let contacts = 0;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      const front = i < 2;
-      w.normalLoad = (front ? frontLoad : weight + downforce - frontLoad) / 2;
+      if (w.normalLoad > 0) contacts++;
       w.friction = 2.15 * (input.grip?.[i] ?? (input.offroad ? 0.42 : 1));
-      w.driveTorque = front ? 0 : gearbox.axleTorque / 2;
-      w.brakeCapacity = brakeTorque * (front ? bias : 1 - bias) / 2;
-      // +X right, -Z forward. Positive yaw turns left.
-      w.projection = front ? Math.cos(steeringAngle) : 1;
-      w.offset = this.yawRate * w.hub.x * w.projection;
-      if (front) w.offset -= Math.sin(steeringAngle) * (lateral + this.yawRate * w.hub.z);
+      w.driveTorque = w.front ? 0 : gearbox.axleTorque / 2;
+      w.brakeCapacity = brakeTorque * (w.front ? bias : 1 - bias) / 2;
+      w.steer(w.front ? steeringAngle : 0, suspension.centerZ);
     }
 
-    const resistance = 128 + 0.52 * speed * speed + (input.offroad ? 2150 + 65 * speed : 0);
-    longitudinal -= Math.sign(longitudinal) * Math.min(Math.abs(longitudinal), resistance * STEP / mass);
-    longitudinal = solveWheels(wheels, longitudinal, mass, STEP);
+    // Work in the current body frame, then keep world velocity fixed as
+    // the chassis rotates. Apply air forces before solving tire impulses.
+    const rolling = 128 + (input.offroad ? 2150 + 65 * speed : 0);
+    const resistance = Math.abs(aero.axialForce) + rolling * contacts / wheels.length;
+    const coasting = initial - Math.sign(initial) * Math.min(speed, resistance * STEP / mass);
+    const motion = this.motion;
+    const freeSide = initialSide + aero.sideForce * STEP / mass;
+    motion.rightSpeed = freeSide;
+    motion.yawRate += aero.yawMoment * STEP / motion.yawInertia;
+    const forwardSpeed = solveWheels(wheels, coasting, mass, STEP, motion);
+    this.forwardAcceleration = (forwardSpeed - coasting) / STEP;
+    this.rightAcceleration = (motion.rightSpeed - freeSide) / STEP;
+    this.velocity.copy(this.forward).multiplyScalar(forwardSpeed).addScaledVector(this.right, motion.rightSpeed);
+    heading += motion.yawRate * STEP;
+    this.setAxes(heading);
+    const longitudinal = this.velocity.dot(this.forward);
+    const lateral = this.velocity.dot(this.right);
+
     gearbox.carrierOmega = (left.omega + right.omega) / 2;
-    result.lockup = result.spin = this.frontLock = 0;
+    result.lockup = result.spin = 0;
     for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      const hubSpeed = longitudinal * w.projection + w.offset;
-      const slip = w.slipSpeed * Math.sign(hubSpeed) / Math.max(1, Math.abs(hubSpeed));
-      const lock = braking ? MathUtils.clamp(-slip, 0, 1) : 0;
-      if (i < 2) this.frontLock += lock / 2;
-      result.lockup = Math.max(result.lockup, lock);
-      if (i >= 2) result.spin = Math.max(result.spin, Math.abs(w.omega * w.hub.radius) - Math.abs(hubSpeed));
+      if (braking) result.lockup = Math.max(result.lockup, Math.min(1, -w.slipRatio));
+      if (i >= 2) {
+        const tread = w.omega * w.hub.radius;
+        result.spin = Math.max(result.spin, Math.abs(tread) - Math.abs(tread - w.slipSpeed));
+      }
     }
-
-    const corneringResponse = input.offroad ? 2.1 : 5.5 + aeroLoad * 10;
-    lateral *= Math.exp(-corneringResponse * STEP);
-    const maximumSlipSpeed = input.offroad
-      ? Math.abs(longitudinal) * 0.34 + 1.5
-      : Math.abs(longitudinal) * MathUtils.lerp(0.13, 0.045, aeroLoad) + 0.35;
-    lateral = MathUtils.clamp(lateral, -maximumSlipSpeed, maximumSlipSpeed);
-    this.velocity.copy(this.forward).multiplyScalar(longitudinal).addScaledVector(this.right, lateral);
-    const acceleration = (longitudinal - initial) / STEP;
-    this.acceleration += (acceleration - this.acceleration) * (1 - Math.exp(-STEP / 0.055));
     result.heading = heading;
+    result.yawRate = motion.yawRate;
     result.speed = longitudinal;
-    result.aeroLoad = aeroLoad;
-    result.longitudinalG = MathUtils.clamp(acceleration / 9.81, -5.2, 1.6);
-    result.lateralG = MathUtils.clamp(longitudinal * this.yawRate / 9.81, -5.2, 5.2);
+    result.aeroLoad = Math.min(1, aero.downforce / 10000);
+    result.longitudinalG = (forwardSpeed - initial) / (STEP * 9.81);
+    result.lateralG = (initialSide - motion.rightSpeed) / (STEP * 9.81);
     result.slipAngle = Math.atan2(lateral, Math.max(0.1, Math.abs(longitudinal)));
     result.steeringAngle = steeringAngle;
     result.braking = braking;

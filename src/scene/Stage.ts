@@ -319,8 +319,35 @@ export class Stage {
     return this.samples[wrapped].y + 0.42;
   }
 
+  /** Height relative to the flat grid, including the painted kerb bevels. */
+  contactHeight(point: Vector3, index: number, side: number): number {
+    const base = this.id === "silverstone" ? 0 : this.sampleHeight(point, index, false);
+    const edge = Math.abs(side) - this.roadWidth;
+    if (edge <= 0 || edge >= 2.15) return base;
+    for (const [start, end, sign] of this.kerbRuns) {
+      if (Math.sign(side) !== sign || index < start || index > end) continue;
+      // The nearest station changes halfway between vertices. Follow the
+      // physical ends of the strip, rolling onto them over a tire diameter.
+      const origin = this.samples[index], tangent = this.tangents[index];
+      const along = (point.x - origin.x) * tangent.x + (point.z - origin.z) * tangent.z;
+      const ramp = index === start ? along : index === end ? -along : 1;
+      const bevel = Math.min(1, edge / 0.3, (2.15 - edge) / 0.3);
+      return base + 0.125 * bevel * MathUtils.smoothstep(ramp, -0.35, 0.35);
+    }
+    return base;
+  }
+
   /** Continuously interpolated road height and tangent around the given station. */
   roadSurfaceAt(point: Vector3, index: number): RoadSurfaceSample {
+    const height = this.sampleHeight(point, index, true) + 0.075;
+    return {
+      height,
+      slope: Math.asin(MathUtils.clamp(this.surfaceTangent.y, -0.5, 0.5)),
+      tangent: this.surfaceTangent,
+    };
+  }
+
+  private sampleHeight(point: Vector3, index: number, updateTangent: boolean): number {
     const count = this.samples.length - 1;
     const i0 = ((Math.round(index) % count) + count) % count;
     const p0 = this.samples[i0];
@@ -332,13 +359,8 @@ export class Stage {
     const segZ = p1.z - p0.z;
     const segLenSq = segX * segX + segZ * segZ;
     const frac = segLenSq > 1e-6 ? MathUtils.clamp(((point.x - p0.x) * segX + (point.z - p0.z) * segZ) / segLenSq, 0, 1) : 0;
-    const height = MathUtils.lerp(p0.y, p1.y, frac) + 0.075;
-    this.surfaceTangent.copy(t0).lerp(this.tangents[i1], frac).normalize();
-    return {
-      height,
-      slope: Math.asin(MathUtils.clamp(this.surfaceTangent.y, -0.5, 0.5)),
-      tangent: this.surfaceTangent,
-    };
+    if (updateTangent) this.surfaceTangent.copy(t0).lerp(this.tangents[i1], frac).normalize();
+    return MathUtils.lerp(p0.y, p1.y, frac);
   }
 
   tangent(index: number): Vector3 {

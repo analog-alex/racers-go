@@ -20,6 +20,7 @@ export interface HUDTelemetry {
   offroad: boolean;
   checkpoint: number;
   turn: number;
+  drs?: "OFF" | "ARMED" | "OPEN";
   gearLabel?: string;
   revRatio?: number;
 }
@@ -60,7 +61,6 @@ export class HUD {
   private lastCornerValue = "";
   private lastCornerSpeed = "";
   private lastDrs = "";
-  private lastDrsArmed = false;
   private lastErsWidth = "";
   private lastSector = "";
   private lastCountdown = "";
@@ -79,7 +79,7 @@ export class HUD {
     this.surfaceLabel.textContent = "Tyres";
     required<HTMLElement>("#surface").textContent = "SOFT";
     this.surface.classList.remove("danger");
-    this.drsStatus.classList.remove("armed");
+    this.drsStatus.classList.remove("armed", "open");
     this.drsStatus.textContent = "OFF";
     this.setCountdown("");
     const stored = Number(localStorage.getItem(`${stage.id}-best`));
@@ -175,15 +175,12 @@ export class HUD {
       this.lastCornerSpeed = cornerSpeed;
       if (this.cornerSpeed) this.cornerSpeed.textContent = cornerSpeed;
     }
-    const drsArmed = !data.offroad && absolute > 55;
-    const drsText = drsArmed ? "ARMED" : "OFF";
+    const drsText = data.drs ?? "OFF";
     if (drsText !== this.lastDrs) {
       this.lastDrs = drsText;
       this.drsStatus.textContent = drsText;
-    }
-    if (drsArmed !== this.lastDrsArmed) {
-      this.lastDrsArmed = drsArmed;
-      this.drsStatus.classList.toggle("armed", drsArmed);
+      this.drsStatus.classList.toggle("armed", drsText === "ARMED");
+      this.drsStatus.classList.toggle("open", drsText === "OPEN");
     }
     const ersWidth = `${Math.min(100, Math.max(24, 100 - data.progress * 22 + (absolute < 35 ? 8 : 0)))}%`;
     if (ersWidth !== this.lastErsWidth) {

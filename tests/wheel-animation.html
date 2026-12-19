@@ -35,7 +35,7 @@ for(const definition of Object.values(CARS)){
  const physics=new FormulaDynamics();
  const input={dt:1/60,drive:1,braking:false,steering:0,topSpeed:94,offroad:false,grip:[1,1,.42,1]};
  physics.configureHubs(a.hubs);
- for(let i=0;i<60;i++)physics.update(0,input);
+ for(let i=0;i<60;i++)physics.update(physics.result.heading,input);
  const draw=()=>a.update(physics.result.speed,0,input.dt,1,physics.result);
  draw();
  assert(a.angularSpeeds[2].value>a.angularSpeeds[3].value,'Rear wheels must spin independently');
@@ -56,22 +56,61 @@ for(const definition of Object.values(CARS)){
   if(shaft)assert(inboard(partBox(shaft))<-.6 && outboard(partBox(shaft))>-.205,'Half-shaft must reach hub and gearbox');
  }
  input.grip.fill(1);
- for(let i=0;i<60;i++)physics.update(0,input);
+ for(let i=0;i<60;i++)physics.update(physics.result.heading,input);
  input.drive=0;input.braking=true;
- for(let i=0;i<14;i++)physics.update(0,input);
+ for(let i=0;i<14;i++)physics.update(physics.result.heading,input);
  draw();
  assert(physics.result.speed>2 && a.angularSpeeds.slice(0,2).every(v=>v.value===0),'Fronts must lock while sliding');
  assert(a.angularSpeeds.slice(2).every(v=>v.value>0),'Rolling rears must retain blur');
- for(let i=0;i<30 && physics.wheels[2].omega>0;i++)physics.update(0,input);
+ for(let i=0;i<30 && physics.wheels[2].omega>0;i++)physics.update(physics.result.heading,input);
  draw();
  assert(physics.result.speed>2 && a.angularSpeeds.every(v=>v.value===0),'All discs should eventually lock');
  assert(a.rearLight.emissiveIntensity===5,'Brake light missing');
  input.braking=false;
- for(let i=0;i<14;i++)physics.update(0,input);
+ for(let i=0;i<14;i++)physics.update(physics.result.heading,input);
  draw();
  assert(a.angularSpeeds.every(v=>v.value>0),'Released brakes must allow roll again');
+ const bump=new FormulaDynamics();
+ bump.configureHubs(a.hubs);
+ const roadHeights=[0.04,0,0.025,0];
+ for(let i=0;i<4;i++)bump.step(0,{...input,drive:0,braking:0,roadHeights});
+ a.update(0,0,input.dt,1,bump.result);
+ a.root.updateMatrixWorld(true);
+ assert(a.chassis.rotation.z<0 && a.chassis.position.y>0,'Chassis did not respond to the kerb');
+ const joints=[0,0,0,0];
+ a.chassis.traverse(part=>{
+  if(!part.morphTargetInfluences)return;
+  part.geometry.morphAttributes.position.forEach((target,i)=>{
+   assert(part.morphTargetInfluences[i]===bump.wheels[i].travel,'Link and suspension travel disagree');
+   for(let j=0;j<target.count;j++)if(target.getY(j))joints[i]++;
+  });
+ });
+ assert(joints.every(n=>n===48),'Expected six articulated link ends per corner, got '+joints);
+ assert(b.links.every(weights=>weights.every(weight=>weight===0)),'Suspension leaked into the preview');
+ for(const [i,w] of a.wheels.entries()){
+  const {hub,height}=bump.wheels[i];
+  assert(Math.abs(w.parent.position.y-hub.radius-height)<1e-6,'Upright lost hub travel');
+  if(i<2)continue;
+  const shaft=w.getObjectByName('Half-shaft');
+  const end=shaft.localToWorld(new Vector3(0,Math.abs(hub.x)-.08,0));
+  const gearbox=a.chassis.localToWorld(new Vector3(Math.sign(hub.x)*.08,hub.radius,hub.z));
+  assert(end.distanceTo(gearbox)<.005,'Shaft disconnected from gearbox');
+ }
+ const hinge=a.chassis.getObjectByName('DRS hinge');
+ let triangles=0;
+ hinge.traverse(part=>{if(part.isMesh&&!part.material.map)triangles+=part.geometry.index.count/3});
+ assert(triangles===180,'Rear flap, back and trim must move together');
+ const drs=new FormulaDynamics();
+ const launch={...input,drive:1,braking:0,drs:true};
+ for(let i=0;i<420;i++)drs.update(drs.result.heading,launch);
+ a.update(drs.result.speed,0,input.dt,1,drs.result);
+ assert(hinge.rotation.x>0.5,'DRS failed to open');
+ assert(b.chassis.getObjectByName('DRS hinge').rotation.x===0,'DRS leaked to the garage preview');
+ for(let i=0;i<8;i++)drs.update(drs.result.heading,{...launch,braking:1});
+ a.update(drs.result.speed,0,input.dt,1,drs.result);
+ assert(hinge.rotation.x===0,'DRS failed to close on braking');
  a.dispose();b.dispose();const c=new RaceCar(definition);await c.load();assert(c.wheels.length===4,'Reload after disposal failed');c.dispose();
- results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, deflectors, independent tyre blur, disc and shaft fit, physical lock and release, reload PASS');
+ results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, deflectors, independent tyre blur, disc and shaft fit, physical lock and release, suspension and shaft articulation, DRS, reload PASS');
 }
 document.getElementById('result').textContent=results.join('\n');
 }catch(error){document.getElementById('result').textContent='FAIL: '+error.message;console.error(error);}

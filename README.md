@@ -29,6 +29,7 @@ Open **Settings** from the main menu or briefing, or **Control settings** while 
 | Steer | `A` / `←`, `D` / `→` | Left stick |
 | Brake in either direction | `Space` | LT / L2 |
 | Brake to a stop, then reverse | `S` / `↓` | Hold B / ○ and squeeze RT / R2 |
+| Open DRS when armed | Hold `E` | Hold RB / R1 (Switch R) |
 | Switch chase / T-cam | `C` | Y / △ |
 | Pause / resume | `Esc` | Menu / Options |
 | Navigate menus | Tab, Enter | D-pad, A / × |
@@ -47,7 +48,11 @@ Press **C** on the grid, during a lap or while paused to switch views. The brief
 
 The engine drives the rear wheels through an automatic clutch, eight-speed gearbox and open differential. Each tire can grip, slip or lock independently. Hard braking can lock the fronts and reduce steering authority. Release the brake to let them roll again. The yellow sidewall marks follow each wheel, so they stop blurring when that wheel locks.
 
-See [SIMULATION.md](SIMULATION.md) for the 240 Hz physics loop, pedal response, brake bias, tuning and verification.
+Each tire shares its grip between acceleration, braking and cornering. Uneven grip can rotate the car under braking. Independent springs and dampers respond to load transfer, kerbs and changes in elevation.
+
+The front wing, rear wing and floor press the car into the road as speed increases. Ride height and body roll change how much grip the floor provides. When DRS is **ARMED** above 203 km/h, hold **E** or the right shoulder button to reduce drag and rear downforce. Release it before turning in. Braking or leaving the track closes the flap.
+
+Press **V** during a lap or choose **Simulation overlay** while paused to inspect the four tire forces, slip, load, brake torque, suspension travel, drag and aerodynamic balance. **F** holds or releases the readings while driving. See [SIMULATION.md](SIMULATION.md) for the force circles, the 240 Hz physics loop and verification.
 
 ## Local development
 
