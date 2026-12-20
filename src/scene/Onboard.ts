@@ -89,7 +89,7 @@ export class Onboard {
     glove: Group,
     cockpit: Group,
   ) {
-    decorateCockpit(cockpit, id);
+    decorateCockpit(cockpit, id, car.chassis);
     this.helmet = new HelmetMotion(cockpit.getObjectByName("Helmet")!);
     this.root.add(this.mount, this.steering, this.rear, cockpit);
     this.rear.position.set(0, 1.03, 1.8);

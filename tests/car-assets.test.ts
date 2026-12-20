@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { Mesh, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { liveries } from "../src/scene/Livery";
 import { CARS } from "../src/core/Cars";
 
 interface CarPart {
@@ -57,8 +58,10 @@ for (const car of Object.values(CARS)) {
       const image = glb.images[glb.textures[map.index].source];
       expect(glb.bufferViews[image.bufferView].byteLength).toBeGreaterThan(0);
       expect(glb.accessors[part.attributes.TEXCOORD_0].count).toBe(glb.accessors[part.attributes.POSITION].count);
+      expect(glb.materials[part.material].name).toBe(image.name);
       prints.push(image.name);
     }
+    expect(liveries[car.id].sponsors).toEqual(artwork[car.id].slice(1));
     expect(prints.sort()).toEqual(artwork[car.id].map(name => "Livery " + name).sort());
   });
 
