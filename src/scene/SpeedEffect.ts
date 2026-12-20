@@ -50,6 +50,29 @@ const fragmentShader = /* glsl */ `
     return nearPlane / mix(1.0, nearPlane / farPlane, depth);
   }
 
+  float luma(vec3 color) {
+    return dot(color, vec3(0.2126, 0.7152, 0.0722));
+  }
+
+  // Smooth stair steps left after MSAA, including edges drawn by shaders.
+  // A step has contrasting neighbours on two perpendicular sides. Keep
+  // straight edges and thin horizontal/vertical markings sharp.
+  vec3 smoothEdges(vec3 center) {
+    vec3 n = textureOffset(frame, vUv, ivec2(0, 1)).rgb;
+    vec3 s = textureOffset(frame, vUv, ivec2(0, -1)).rgb;
+    vec3 e = textureOffset(frame, vUv, ivec2(1, 0)).rgb;
+    vec3 w = textureOffset(frame, vUv, ivec2(-1, 0)).rgb;
+    float y = luma(center);
+    vec4 delta = vec4(luma(n), luma(s), luma(e), luma(w)) - y;
+    vec2 gradient = abs(delta.xz - delta.yw);
+    float contrast = min(gradient.x, gradient.y);
+    float peak = max(0.04, y + max(0.0, max(max(delta.x, delta.y), max(delta.z, delta.w))));
+    float blend = smoothstep(0.12, 0.65, contrast / peak);
+    vec3 vertical = abs(delta.x) > abs(delta.y) ? n : s;
+    vec3 horizontal = abs(delta.z) > abs(delta.w) ? e : w;
+    return mix(center, (vertical + horizontal) * 0.5, 0.20 * blend);
+  }
+
   vec3 expose(vec3 sharp, float depth) {
     vec2 p = vUv * 2.0 - 1.0;
     // Only the outer 22% on either side. Fade out completely before the
@@ -96,7 +119,7 @@ const fragmentShader = /* glsl */ `
   void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float depth = texelFetch(sceneDepth, pixel, 0).r;
-    gl_FragColor = vec4(expose(texelFetch(frame, pixel, 0).rgb, depth), 1.0);
+    gl_FragColor = vec4(expose(smoothEdges(texelFetch(frame, pixel, 0).rgb), depth), 1.0);
     // The sky is an sRGB background and leaves depth at the clear value.
     if (depth < 1.0) {
       #include <tonemapping_fragment>
@@ -109,7 +132,7 @@ const fragmentShader = /* glsl */ `
 export class SpeedEffect {
   private readonly motion = new CameraMotion();
   private readonly target: WebGLRenderTarget;
-  private readonly samples: number;
+  private readonly samples: Int32Array;
   private readonly quad: FullScreenQuad;
   private readonly shutter = { value: 0 };
   private readonly nearPlane = { value: 0 };
@@ -124,7 +147,7 @@ export class SpeedEffect {
     const supported = (format: number): Int32Array => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
     const colorSamples = supported(hdr ? gl.R11F_G11F_B10F : gl.RGBA8);
     const depthSamples = supported(gl.DEPTH_COMPONENT24);
-    this.samples = colorSamples.find(n => n <= 4 && depthSamples.includes(n)) ?? 0;
+    this.samples = colorSamples.filter(n => depthSamples.includes(n));
     this.target = new WebGLRenderTarget(1, 1, {
       format: hdr ? RGBFormat : RGBAFormat,
       type: hdr ? UnsignedInt101111Type : UnsignedByteType,
@@ -156,9 +179,9 @@ export class SpeedEffect {
 
   resize(): void {
     const { width, height } = this.renderer.domElement;
-    // Above six megapixels the extra 4x colour and depth buffers alone cost
-    // over 190 MB. Keep the full native resolution there without MSAA.
-    this.target.samples = width * height > 6_000_000 ? 0 : this.samples;
+    // Limit multisampled colour and depth to 24M samples (~192 MB).
+    // WebGL reports supported counts in descending order.
+    this.target.samples = this.samples.find(n => n <= 8 && n * width * height <= 24_000_000) ?? 0;
     this.target.setSize(width, height);
     this.motion.reset();
   }

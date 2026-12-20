@@ -47,7 +47,7 @@ const required = <T extends Element>(selector: string): T => {
 export class Game {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(62, 1, 0.1, 2400);
+  private readonly camera = new PerspectiveCamera(62, 1, 0.1, 3600);
   private readonly controlsDialog = required<HTMLDialogElement>("#control-settings");
   private pad: Pad | null = null;
   private lookYaw = 0;
@@ -60,7 +60,7 @@ export class Game {
   private readonly speedEffect: SpeedEffect;
   private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
   private onboard?: Onboard;
-  private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
+  private onboardSelected = sessionStorage.getItem("racers-go-camera") !== "chase";
   private readonly hud: HUD;
   private readonly overlay = new SimulationOverlay();
   private readonly carId: CarDefinition["id"];
@@ -202,7 +202,7 @@ export class Game {
     this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
     this.scene.environmentIntensity = .68;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
-    this.scene.fog = new FogExp2(0xbfd2db, circuit.id === "suzuka" ? 0.00105 : 0.00176);
+    this.scene.fog = new FogExp2(0xbfd2db, circuit.id === "suzuka" ? 0.0007 : 0.00105);
     this.scene.add(this.stage.root, this.car.root);
     this.car.root.position.copy(this.startPose.position);
     this.car.root.rotation.y = this.heading;
