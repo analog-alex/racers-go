@@ -77,7 +77,9 @@ export function switchReport(reportId: number, data: DataView, id: string): Pad 
     // Full reports pack both sticks into 12-bit fields and split the buttons by side.
     const right = data.getUint8(2), shared = data.getUint8(3), left = data.getUint8(4);
     set(0, right & 4); set(1, right & 8); // B, A
+    set(2, right & 1); // Y
     set(3, right & 2); // X
+    set(4, left & 64); // L
     set(5, right & 64); // R
     set(6, left & 128); set(7, right & 128); // ZL, ZR
     set(9, shared & 2); // +

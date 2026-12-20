@@ -7,9 +7,14 @@ import { liveries } from "./Livery";
 // mount rigid so the driver's movements are visible against the halo.
 export function cameraMount() {
   const mount = new Object3D();
-  mount.position.set(-0.12, 1.155, 0.27);
-  mount.rotation.x = -0.351;
+  aimCameraMount(mount, 0);
   return mount;
+}
+
+export function aimCameraMount(mount: Object3D, yaw: number) {
+  // Lift glances clear of the roll hoop and rear wing.
+  mount.position.set(-0.12, yaw ? 1.35 : 1.155, 0.27);
+  mount.rotation.set(yaw ? -0.15 : -0.351, yaw, 0, "YXZ");
 }
 
 export function onboardFov(aspect: number) {
@@ -66,10 +71,17 @@ function livery(width: number, height: number, draw: (ctx: CanvasRenderingContex
   return texture;
 }
 
-export function decorateCockpit(model: Group, id: CarId) {
+export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
   const number = CARS[id].code.slice(-2);
   const name = CARS[id].name.toUpperCase().replace("-", "–");
-  const { team, stripe, helmet, initials } = liveries[id];
+  const { team, stripe, helmet, initials, teamName, sponsors } = liveries[id];
+  const prints = new Map<string, CanvasImageSource>();
+  chassis.traverse(part => {
+    if (part instanceof Mesh && part.material.map) {
+      prints.set(part.material.name, part.material.map.image);
+    }
+  });
+  const [left, right, center] = sponsors.map(name => prints.get("Livery " + name));
   const whiteHalo = id === "formula";
   const white = "#fffdf2";
 
@@ -90,13 +102,22 @@ export function decorateCockpit(model: Group, id: CarId) {
     ctx.font = "italic 800 117px Arial, sans-serif";
     for (const side of [-1, 1]) {
       ctx.fillText(name, side * 386, 193, 424);
-      ctx.fillText("RACERS  //  GO", side * 1030, 197, 360);
+      const logo = side < 0 ? left : right;
+      if (logo) {
+        // The GLB prints include body paint. Extend their blank border to
+        // the end of the rail so the artwork blends into the panel.
+        ctx.drawImage(logo, 0, 0, 1, 1, side * 642, 48, side * 1406, 261);
+        ctx.drawImage(logo, side * 868 - 221, 55, 442, 250);
+      }
       ctx.fillStyle = stripe;
-      for (let i = 0; i < 3; i++) ctx.fillRect(side * (718 + i * 27), 122, 13, 135);
+      for (let i = 0; i < 3; i++) ctx.fillRect(side * (616 + i * 13), 48, 7 * side, 261);
       ctx.fillStyle = ink;
     }
-    ctx.font = "bold 92px Arial, sans-serif";
-    ctx.fillText("◆  " + initials.split("").join(" ") + "  ◆", 0, 400, 191);
+    ctx.font = "bold 84px Arial, sans-serif";
+    for (const side of [-1, 1]) {
+      ctx.fillText(teamName.toUpperCase(), side * 425, 401, 414);
+    }
+    if (center) ctx.drawImage(center, -175, 316, 350, 184);
     ctx.beginPath();
     ctx.moveTo(-117, 41);
     ctx.lineTo(117, 41);

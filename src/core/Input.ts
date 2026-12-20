@@ -42,7 +42,7 @@ export const DEFAULT_CONTROLS: ControlSettings = {
 };
 
 const STORAGE_KEY = "racers-go:controls:v1";
-const KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "KeyE"]);
+const KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
 
 function bounded(value: number, min: number, max: number, fallback = 0): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -93,6 +93,12 @@ export function brakePressure(t: number, curve: DrivingSettings["brakeCurve"]): 
     : Math.min(2 * t, 0.4 + (t - 0.2) * 1.5, 0.7 + (t - 0.4) * 2 / 3, 0.9 + (t - 0.7) / 3);
 }
 
+// Positive yaw turns left around the car's up axis.
+function lookYaw(left: boolean, right: boolean): number {
+  if (left && right) return Math.PI;
+  return (Number(left) - Number(right)) * Math.PI / 2;
+}
+
 /** Signed drive and steering, independent brake pressure. Positive steering turns left. */
 export class DriverControls {
   private brakeTravel = 0;
@@ -100,14 +106,17 @@ export class DriverControls {
   steering = 0;
   brake = 0;
   drs = false;
+  lookYaw = 0;
 
   reset(): void {
     this.drive = this.steering = this.brake = this.brakeTravel = 0;
     this.drs = false;
+    this.lookYaw = 0;
   }
 
   keyboard(keys: ReadonlySet<string>, settings: ControlSettings, dt: number, speed: number): void {
-    this.drs = keys.has("KeyE");
+    this.lookYaw = lookYaw(keys.has("KeyQ"), keys.has("KeyE"));
+    this.drs = keys.has("ShiftLeft") || keys.has("ShiftRight");
     const forward = keys.has("KeyW") || keys.has("ArrowUp");
     const back = keys.has("KeyS") || keys.has("ArrowDown");
     const direction = Number(forward) - Number(back);
@@ -128,7 +137,8 @@ export class DriverControls {
 
   controller(pad: Pad | null, settings: ControlSettings): void {
     if (!pad) return this.reset();
-    this.drs = pad.buttons[5]?.pressed ?? false;
+    this.lookYaw = lookYaw(!!pad.buttons[4]?.pressed, !!pad.buttons[5]?.pressed);
+    this.drs = pad.buttons[2]?.pressed ?? false;
     const x = bounded(pad.axes[0], -1, 1);
     const deadzone = settings.deadzone / 100;
     this.steering = Math.abs(x) <= deadzone ? 0 : -Math.sign(x) * (Math.abs(x) - deadzone) / (1 - deadzone);

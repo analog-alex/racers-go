@@ -163,6 +163,10 @@ export class SpeedEffect {
     this.motion.reset();
   }
 
+  resetMotion(): void {
+    this.motion.reset();
+  }
+
   compile(scene: Scene, camera: PerspectiveCamera) {
     this.renderer.setRenderTarget(this.target);
     try {

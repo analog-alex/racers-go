@@ -23,7 +23,7 @@ import { displayGear, type CarId } from "../core/Cars";
 import { prepareGlove, type Glove } from "./Glove";
 import { steeringWheel } from "./SteeringWheel";
 import { liveries } from "./Livery";
-import { cameraMount, decorateCockpit, HelmetMotion } from "./TCam";
+import { aimCameraMount, cameraMount, decorateCockpit, HelmetMotion } from "./TCam";
 import type { RaceCar } from "./Car";
 
 type Point = [number, number, number];
@@ -89,7 +89,7 @@ export class Onboard {
     glove: Group,
     cockpit: Group,
   ) {
-    decorateCockpit(cockpit, id);
+    decorateCockpit(cockpit, id, car.chassis);
     this.helmet = new HelmetMotion(cockpit.getObjectByName("Helmet")!);
     this.root.add(this.mount, this.steering, this.rear, cockpit);
     this.rear.position.set(0, 1.03, 1.8);
@@ -165,7 +165,7 @@ export class Onboard {
     }
   }
 
-  update(camera: PerspectiveCamera, speed: number, steering: number, gearLabel?: string, revRatio?: number) {
+  update(camera: PerspectiveCamera, yaw: number, speed: number, steering: number, gearLabel?: string, revRatio?: number) {
     this.steering.rotation.z = steering * 0.86;
     this.steering.updateMatrix();
     for (const { mesh, glove, elbow } of this.sleeves) {
@@ -181,6 +181,7 @@ export class Onboard {
       mesh.quaternion.setFromUnitVectors(this.up, this.direction.normalize());
       glove.flex(this.direction, this.steering.quaternion);
     }
+    aimCameraMount(this.mount, yaw);
     this.mount.getWorldPosition(camera.position);
     this.mount.getWorldQuaternion(camera.quaternion);
     const gear = gearLabel ?? displayGear(speed);

@@ -94,15 +94,15 @@ test("braking, going off track, pre-start and releasing the control retract the 
   }
 });
 
-test("E and the right shoulder on both Switch report formats request DRS", () => {
+test("Shift and the Y button on both Switch report formats request DRS", () => {
   const controls = new DriverControls();
-  controls.keyboard(new Set(["KeyE"]), DEFAULT_CONTROLS, STEP, 60);
+  controls.keyboard(new Set(["ShiftLeft"]), DEFAULT_CONTROLS, STEP, 60);
   expect(controls.drs).toBeTrue();
   controls.reset();
   expect(controls.drs).toBeFalse();
   for (const mode of [0x30, 0x3f]) {
     const data = new DataView(new ArrayBuffer(11));
-    data.setUint8(mode === 0x30 ? 2 : 0, mode === 0x30 ? 64 : 32);
+    data.setUint8(mode === 0x30 ? 2 : 0, mode === 0x30 ? 1 : 4);
     controls.controller(switchReport(mode, data, "Pro Controller"), DEFAULT_CONTROLS);
     expect(controls.drs).toBeTrue();
     controls.controller(null, DEFAULT_CONTROLS);
