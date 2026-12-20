@@ -60,7 +60,7 @@ export class Game {
   private readonly speedEffect: SpeedEffect;
   private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
   private onboard?: Onboard;
-  private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
+  private onboardSelected = sessionStorage.getItem("racers-go-camera") !== "chase";
   private readonly hud: HUD;
   private readonly overlay = new SimulationOverlay();
   private readonly carId: CarDefinition["id"];
