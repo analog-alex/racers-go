@@ -12,12 +12,14 @@
   const scene = new Scene();
   const camera = new PerspectiveCamera(60, 1, 0.035, 2400);
   const bars = new Mesh(new PlaneGeometry(500, 500), new ShaderMaterial({
-    uniforms: { horizontal: { value: false } },
+    uniforms: { diagonal: { value: false }, horizontal: { value: false } },
     vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform bool horizontal;
+      uniform bool diagonal;
       void main() {
         float x = horizontal ? gl_FragCoord.y : gl_FragCoord.x;
+        if (diagonal) x += gl_FragCoord.y;
         gl_FragColor = vec4(vec3(step(4.0, mod(x, 8.0))), 1.0);
       }`,
   }));
@@ -45,6 +47,11 @@
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       const sharp = capture(0);
+      bars.material.uniforms.diagonal.value = true;
+      const diagonal = capture(0);
+      bars.material.uniforms.diagonal.value = false;
+      assert(diagonal.some(v => v > 10 && v < 245), "Diagonal steps were not smoothed");
+      assert(sharp.every(v => v < 10 || v > 245), "Straight bars lost contrast");
       const fast = capture(1);
       const onboard = capture(1, { onboard: true });
       const same = (a, b) => a.every((value, i) => value === b[i]);
