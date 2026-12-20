@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Mesh, Object3D, PerspectiveCamera, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { cameraMount, HelmetMotion, onboardFov } from "../src/scene/TCam";
+import { aimCameraMount, cameraMount, HelmetMotion, onboardFov } from "../src/scene/TCam";
 
 test("the T-cam frames the halo and helmet below the racing line", async () => {
   const bytes = await Bun.file("public/models/tcam.glb").arrayBuffer();
@@ -75,4 +75,21 @@ test("steering and braking response are independent of frame rate", () => {
   expect(low.rotation.y).toBeCloseTo(high.rotation.y, 6);
   expect(low.position.x).toBeCloseTo(high.position.x, 6);
   expect(low.position.z).toBeCloseTo(high.position.z, 6);
+});
+
+test("T-cam glances stay level and releasing restores the original mount", () => {
+  const mount = cameraMount();
+  const original = mount.clone();
+  for (const [yaw, x, z] of [[Math.PI / 2, -1, 0], [Math.PI, 0, 1], [-Math.PI / 2, 1, 0]]) {
+    aimCameraMount(mount, yaw);
+    const direction = new Vector3(0, 0, -1).applyQuaternion(mount.quaternion);
+    expect(direction.y).toBeLessThan(0);
+    direction.setY(0).normalize();
+    expect(direction.x).toBeCloseTo(x);
+    expect(direction.z).toBeCloseTo(z);
+    expect(new Vector3(1, 0, 0).applyQuaternion(mount.quaternion).y).toBeCloseTo(0);
+  }
+  aimCameraMount(mount, 0);
+  expect(mount.position.equals(original.position)).toBeTrue();
+  expect(mount.quaternion.equals(original.quaternion)).toBeTrue();
 });

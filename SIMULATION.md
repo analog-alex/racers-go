@@ -43,7 +43,7 @@ The wings and floor produce downforce proportional to forward speed squared at a
 
 The suspension feeds the next tick’s floor clearances back into the airflow model. At rest the front and rear gaps are 60 and 80 mm. The floor works best near 34 and 54 mm. Raising it too far, closing the inlet or rolling the body reduces suction. Pitch also changes the front and rear load split.
 
-**Hold E, RB / R1 or Switch R** when the HUD shows **ARMED**. DRS becomes available on track at 56.5 m/s (203 km/h) and disarms at 53.5 m/s (193 km/h). There are no designated zones. The rear flap takes about 180 ms to open and 100 ms to close. Release the control, brake or leave the track to close it. Holding the control opens it again when eligible.
+**Hold Shift, X / □ or Switch Y** when the HUD shows **ARMED**. DRS becomes available on track at 56.5 m/s (203 km/h) and disarms at 53.5 m/s (193 km/h). There are no designated zones. The rear flap takes about 180 ms to open and 100 ms to close. Release the control, brake or leave the track to close it. Holding the control opens it again when eligible.
 
 At full opening, the rear wing loses 40% of its own downforce and the car’s drag area drops by 0.13 m². This shifts the balance forward. Try it on a straight, then close it before turning in to recover rear grip. The HUD, audio cue, [rear wing](src/scene/RearWing.ts) and overlay all use the simulation state.
 

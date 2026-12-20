@@ -7,9 +7,14 @@ import { liveries } from "./Livery";
 // mount rigid so the driver's movements are visible against the halo.
 export function cameraMount() {
   const mount = new Object3D();
-  mount.position.set(-0.12, 1.155, 0.27);
-  mount.rotation.x = -0.351;
+  aimCameraMount(mount, 0);
   return mount;
+}
+
+export function aimCameraMount(mount: Object3D, yaw: number) {
+  // Lift glances clear of the roll hoop and rear wing.
+  mount.position.set(-0.12, yaw ? 1.35 : 1.155, 0.27);
+  mount.rotation.set(yaw ? -0.15 : -0.351, yaw, 0, "YXZ");
 }
 
 export function onboardFov(aspect: number) {

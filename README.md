@@ -29,7 +29,10 @@ Open **Settings** from the main menu or briefing, or **Control settings** while 
 | Steer | `A` / `←`, `D` / `→` | Left stick |
 | Brake in either direction | `Space` | LT / L2 |
 | Brake to a stop, then reverse | `S` / `↓` | Hold B / ○ and squeeze RT / R2 |
-| Open DRS when armed | Hold `E` | Hold RB / R1 (Switch R) |
+| Look left | Hold `Q` | Hold LB / L1 (Switch L) |
+| Look right | Hold `E` | Hold RB / R1 (Switch R) |
+| Look behind | Hold `Q` + `E` | Hold both bumpers |
+| Open DRS when armed | Hold `Shift` | Hold X / □ (Switch Y) |
 | Switch chase / T-cam | `C` | Y / △ |
 | Pause / resume | `Esc` | Menu / Options |
 | Navigate menus | Tab, Enter | D-pad, A / × |

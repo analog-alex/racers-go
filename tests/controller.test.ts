@@ -64,3 +64,32 @@ test("full Bluetooth reports decode independent triggers and mask the packed sti
   expect(switchReport(0x30, new DataView(new ArrayBuffer(4)), "Pro Controller")).toBeNull();
   expect(switchReport(0x40, report, "Pro Controller")).toBeNull();
 });
+
+test("held keys and Switch shoulders look left, behind, right and forward without opening DRS", () => {
+  const controls = new DriverControls();
+  for (const [left, right, yaw] of [
+    [true, false, Math.PI / 2], [true, true, Math.PI],
+    [false, true, -Math.PI / 2], [false, false, 0],
+  ] as const) {
+    const keys = new Set(["KeyW"]);
+    if (left) keys.add("KeyQ");
+    if (right) keys.add("KeyE");
+    controls.keyboard(keys, DEFAULT_CONTROLS, 0.3, 60);
+    expect(controls.lookYaw).toBe(yaw);
+    expect(controls.drs).toBeFalse();
+    expect(controls.drive).toBe(1);
+
+    for (const mode of [0x30, 0x3f]) {
+      const report = new DataView(new ArrayBuffer(11));
+      if (mode === 0x30) {
+        report.setUint8(4, left ? 64 : 0);
+        report.setUint8(2, right ? 64 : 0);
+      } else {
+        report.setUint8(0, (left ? 16 : 0) | (right ? 32 : 0));
+      }
+      controls.controller(switchReport(mode, report, "Pro Controller"), DEFAULT_CONTROLS);
+      expect(controls.lookYaw).toBe(yaw);
+      expect(controls.drs).toBeFalse();
+    }
+  }
+});

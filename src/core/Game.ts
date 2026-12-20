@@ -50,6 +50,8 @@ export class Game {
   private readonly camera = new PerspectiveCamera(62, 1, 0.1, 2400);
   private readonly controlsDialog = required<HTMLDialogElement>("#control-settings");
   private pad: Pad | null = null;
+  private lookYaw = 0;
+  private readonly viewDirection = new Vector3();
   private cameraHeld = false;
   private pauseHeld = false;
   private readonly stage: Stage;
@@ -620,9 +622,16 @@ export class Game {
   }
 
   private updateCamera(dt: number, braking: boolean, snap = false): void {
+    const yaw = this.input.controls.lookYaw;
+    if (yaw !== this.lookYaw) {
+      this.lookYaw = yaw;
+      snap = true;
+      this.speedEffect.resetMotion();
+    }
     if (this.onboardSelected) {
       this.onboard?.update(
         this.camera,
+        yaw,
         this.speed,
         this.steering,
         this.formulaDynamics.result.drivetrain.gearLabel,
@@ -639,14 +648,17 @@ export class Game {
 
     const speedEffect = MathUtils.smoothstep(Math.abs(this.speed), 32, this.topSpeed);
     const chaseDistance = 6.95 + speedEffect * .85 - Math.max(0, -this.longitudinalG) * 0.08;
-    this.cameraGoal.copy(this.car.root.position).addScaledVector(this.forward, -chaseDistance);
+    this.viewDirection.copy(this.forward).applyAxisAngle(this.camera.up, yaw);
+    this.cameraGoal.copy(this.car.root.position).addScaledVector(this.viewDirection, -chaseDistance);
     this.cameraGoal.y += 2.65;
-    this.right.set(-this.forward.z, 0, this.forward.x);
-    this.cameraGoal.addScaledVector(this.right, -this.slipAngle * 1.4);
+    if (!yaw) {
+      this.right.set(-this.forward.z, 0, this.forward.x);
+      this.cameraGoal.addScaledVector(this.right, -this.slipAngle * 1.4);
+    }
     const follow = snap ? 1 : 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
     this.camera.position.lerp(this.cameraGoal, follow);
-    this.lookGoal.copy(this.car.root.position).addScaledVector(this.forward, 10.5);
-    this.lookGoal.y += Math.sin(this.currentSlope) * 6.5 - 1.07;
+    this.lookGoal.copy(this.car.root.position).addScaledVector(this.viewDirection, 10.5);
+    this.lookGoal.y += Math.sin(this.currentSlope) * Math.cos(yaw) * 6.5 - 1.07;
     this.camera.lookAt(this.lookGoal);
     this.camera.rotateZ(-this.lateralG * 0.0035);
     const targetFov = 55 + speedEffect * 9;
