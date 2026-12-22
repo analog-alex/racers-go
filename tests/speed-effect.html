@@ -1,13 +1,15 @@
 <!doctype html>
-<title>Side motion blur</title>
+<title>Chase and T-cam motion blur</title>
 <pre id="result">Checking motion blur…</pre>
 <script type="module">
-  import { Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer } from "three";
+  import { Mesh, Object3D, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderer } from "three";
   import { SpeedEffect } from "/src/scene/SpeedEffect.ts";
 
   const result = document.querySelector("#result");
   const renderer = new WebGLRenderer();
-  const effect = new SpeedEffect(renderer);
+  const road = new Object3D();
+  road.position.set(0, -1, -1);
+  const effect = new SpeedEffect(renderer, road);
   const gl = renderer.getContext();
   const scene = new Scene();
   const camera = new PerspectiveCamera(60, 1, 0.035, 2400);
@@ -23,7 +25,7 @@
         gl_FragColor = vec4(vec3(step(4.0, mod(x, 8.0))), 1.0);
       }`,
   }));
-  scene.add(bars);
+  scene.add(bars, road);
   const assert = (condition, message) => { if (!condition) throw Error(message); };
 
   function capture(speed, { depth = 14, onboard = false, horizontal = false, travel = 1.5 } = {}) {
@@ -56,24 +58,31 @@
       const onboard = capture(1, { onboard: true });
       const same = (a, b) => a.every((value, i) => value === b[i]);
       assert(sharp.some(v => v === 0) && sharp.some(v => v === 255), "Missing test pattern");
-      assert(same(sharp, capture(0.35)), "Blur remained at low speed");
+      assert(same(sharp, capture(0.18)), "Blur remained at low speed");
       assert(same(sharp, capture(1, { travel: 0 })), "Stationary camera produced motion");
-      assert(same(sharp, capture(1, { depth: 2, onboard: true })), "Cockpit blurred");
+      assert(same(sharp, capture(1, { depth: 1, onboard: true })), "Cockpit blurred");
+      assert(same(sharp, capture(1, { depth: 1 })), "Chase car blurred");
       assert(same(fast, capture(1)), "Unstable sampling or added streaks");
-      assert(same(capture(0, { horizontal: true }), capture(1, { horizontal: true })), "Vertical smear");
-      let left = 0, right = 0;
+      const stripes = capture(0, { horizontal: true });
+      const chaseRoad = capture(1, { horizontal: true });
+      const onboardRoad = capture(1, { horizontal: true, onboard: true });
+      let left = 0, right = 0, bottom = 0;
       for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
           const i = 4 * (x + y * width);
           const u = (x + 0.5) / width, v = (y + 0.5) / height;
-          if ((u >= 0.22 && u <= 0.78) || v <= 0.125 || v >= 0.875) {
-            assert(fast[i] === sharp[i] && onboard[i] === sharp[i], "Blur outside side bands");
+          if (u >= 0.34 && u <= 0.66) {
+            assert(onboard[i] === sharp[i] && onboardRoad[i] === stripes[i], "T-cam centre blurred");
+            if (v >= 0.5) {
+              assert(fast[i] === sharp[i] && chaseRoad[i] === stripes[i], "Racing line blurred");
+            } else if (v < 0.2 && Math.abs(chaseRoad[i] - stripes[i]) > 20) bottom++;
           } else if (Math.abs(fast[i] - sharp[i]) > 20 && Math.abs(onboard[i] - sharp[i]) > 20) {
             if (u < 0.5) left++; else right++;
           }
         }
       }
       assert(Math.min(left, right) > width * height * 0.04, "Missing side blur");
+      assert(bottom > width * height * 0.045, "Missing vertical travel under chase car");
     }
     result.textContent = "PASS";
   } catch (error) {

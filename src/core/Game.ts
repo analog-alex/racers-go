@@ -14,6 +14,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
 import { ChaseCamera } from "../scene/ChaseCamera";
+import { ChaseEffects } from "../scene/ChaseEffects";
 import type { Pad } from "./Controller";
 import type { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
@@ -52,6 +53,7 @@ export class Game {
   private pad: Pad | null = null;
   private lookYaw = 0;
   private readonly chaseCamera = new ChaseCamera();
+  private readonly chaseEffects: ChaseEffects;
   private cameraHeld = false;
   private pauseHeld = false;
   private readonly stage: Stage;
@@ -184,6 +186,7 @@ export class Game {
     this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
     this.car = new RaceCar(carDefinition);
+    this.chaseEffects = new ChaseEffects(this.car, this.carId);
     this.heading = this.startPose.heading;
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
     // The main view is antialiased in SpeedEffect's colour/depth target.
@@ -192,7 +195,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
-    this.speedEffect = new SpeedEffect(this.renderer);
+    this.speedEffect = new SpeedEffect(this.renderer, this.car.roadPlane);
 
     this.scene.environment = this.scene.background = daylight(circuit.id === "suzuka");
     this.scene.environmentIntensity = .68;
@@ -270,6 +273,7 @@ export class Game {
 
   private applyCamera(): void {
     if (!this.onboard) return;
+    this.chaseEffects.reset(this.formulaDynamics.result);
     this.onboard.active = this.onboardSelected;
     this.camera.near = this.onboardSelected ? .035 : .1;
     this.camera.fov = this.onboardSelected ? onboardFov(this.camera.aspect) : 62;
@@ -377,11 +381,12 @@ export class Game {
     this.car.root.position.y = surface.height + 0.345;
     this.car.root.rotation.y = this.heading;
     this.updateSun();
-    this.car.align(
-      surface.height,
-      surface.slope,
-      this.heading - Math.atan2(-surface.tangent.x, -surface.tangent.z),
-    );
+    const relativeHeading = this.heading - Math.atan2(-surface.tangent.x, -surface.tangent.z);
+    this.car.align(surface.height, surface.slope, relativeHeading);
+    const side = this.updatedNearest.side;
+    const kerb = Math.abs(side) > this.stage.roadWidth - 5 &&
+      this.stage.isOnKerb(this.nearestIndex, Math.sign(side) * this.stage.roadWidth);
+    this.speedEffect.setKerb(kerb ? side : 0, relativeHeading, this.stage.roadWidth);
     this.car.update(this.speed, this.steering, dt, this.elapsed, motion);
     this.onboard?.helmet.update(dt, this.elapsed, this.steering, motion, offroad);
 
@@ -415,6 +420,9 @@ export class Game {
     sIn.along = along;
     sIn.dt = dt;
     const surfaceFrame = this.surfaceState.update(sIn);
+    if (this.raceStarted && !this.onboardSelected) {
+      this.chaseEffects.update(dt, motion, surfaceFrame.kerbEnter, offroad);
+    }
 
     const aIn = this.aeroInput;
     aIn.speed = this.speed;
@@ -741,6 +749,7 @@ export class Game {
     document.body.classList.remove("onboard");
     this.overlay.dispose();
     this.onboard?.dispose();
+    this.chaseEffects.dispose();
     this.car.dispose();
     this.speedEffect.dispose();
     this.stage.dispose();

@@ -70,6 +70,7 @@ function contactShadow() {
 export class RaceCar {
   readonly root = new Group();
   readonly chassis = new Group();
+  readonly roadPlane = new Group();
   private flap?: Object3D;
   private rearLight?: MeshStandardMaterial;
   private readonly ground = new Group();
@@ -84,8 +85,9 @@ export class RaceCar {
   private disposed = false;
 
   constructor(private readonly definition: CarDefinition) {
-    this.root.add(this.ground);
-    this.ground.add(this.chassis, this.shadow);
+    this.root.add(this.ground, this.roadPlane);
+    this.ground.add(this.chassis);
+    this.roadPlane.add(this.shadow);
   }
 
   async load(): Promise<void> {
@@ -122,12 +124,12 @@ export class RaceCar {
     }
   }
 
-  // Hub and sprung heights share the grid datum. Only the contact shadow
-  // follows the local road plane directly.
+  // Suspension heights use the grid datum. The contact shadow and skid
+  // sparks follow the road even as the sprung chassis pitches and rolls.
   align(height: number, slope: number, relativeHeading: number): void {
     this.ground.position.y = 0.075 - this.root.position.y;
-    this.shadow.position.y = height - 0.075 + 0.012;
-    this.shadow.rotation.set(-Math.PI / 2 + slope * Math.cos(relativeHeading), 0, slope * Math.sin(relativeHeading), "ZXY");
+    this.roadPlane.position.y = height - this.root.position.y;
+    this.roadPlane.rotation.set(slope * Math.cos(relativeHeading), 0, slope * Math.sin(relativeHeading), "ZXY");
   }
 
   update(speed: number, steering: number, dt: number, _elapsed: number, feedback?: VehicleFrame): void {
