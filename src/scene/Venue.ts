@@ -377,7 +377,8 @@ function perimeter(stage: Stage, s: Scenery) {
     map: meshMap,
     transparent: true,
     side: DoubleSide,
-    depthWrite: false,
+    // The blurred view needs the distance to the mesh, even against sky.
+    depthWrite: true,
     opacity: 0.72,
   });
 

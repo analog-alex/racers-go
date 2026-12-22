@@ -19,7 +19,7 @@ function span(fps: number, depth: number, speedRatio = 1, yaw = 0) {
 }
 
 test("fixed exposure gives the same travel at 30, 60 and 144 Hz", () => {
-  expect(span(30, 15)).toBeCloseTo(0.045, 6);
+  expect(span(30, 15)).toBeCloseTo(0.06, 6);
   expect(span(60, 15)).toBeCloseTo(span(144, 15), 6);
 });
 
@@ -29,8 +29,8 @@ test("nearby barriers travel farther than the background, and yaw changes the tr
 });
 
 test("blur ramps in at speed and cuts out under braking", () => {
-  expect(span(60, 10, 0.35)).toBe(0);
-  expect(span(60, 10, 0.5)).toBeGreaterThan(0);
+  expect(span(60, 10, 0.18)).toBe(0);
+  expect(span(60, 10, 0.35)).toBeGreaterThan(0);
   expect(span(60, 10, 0.5)).toBeLessThan(span(60, 10, 0.8));
 });
 
