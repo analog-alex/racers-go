@@ -6,7 +6,6 @@ import {
   DirectionalLight,
   FogExp2,
   HemisphereLight,
-  MathUtils,
   PerspectiveCamera,
   Scene,
   Vector3,
@@ -14,6 +13,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { daylight } from "../scene/Light";
+import { ChaseCamera } from "../scene/ChaseCamera";
 import type { Pad } from "./Controller";
 import type { Input } from "./Input";
 import { FormulaDynamics } from "./FormulaDynamics";
@@ -51,7 +51,7 @@ export class Game {
   private readonly controlsDialog = required<HTMLDialogElement>("#control-settings");
   private pad: Pad | null = null;
   private lookYaw = 0;
-  private readonly viewDirection = new Vector3();
+  private readonly chaseCamera = new ChaseCamera();
   private cameraHeld = false;
   private pauseHeld = false;
   private readonly stage: Stage;
@@ -60,7 +60,7 @@ export class Game {
   private readonly speedEffect: SpeedEffect;
   private readonly cameraButton = required<HTMLButtonElement>("#camera-button");
   private onboard?: Onboard;
-  private onboardSelected = sessionStorage.getItem("racers-go-camera") !== "chase";
+  private onboardSelected = sessionStorage.getItem("racers-go-camera") === "onboard";
   private readonly hud: HUD;
   private readonly overlay = new SimulationOverlay();
   private readonly carId: CarDefinition["id"];
@@ -111,11 +111,8 @@ export class Game {
   private readonly clock = new Clock();
   private readonly right = new Vector3();
   private readonly forward = new Vector3();
-  private readonly cameraGoal = new Vector3();
   private readonly lookGoal = new Vector3();
   private readonly startPose: { position: Vector3; heading: number };
-  private readonly previousCarPosition: Vector3;
-  private readonly cameraTravel = new Vector3();
   private readonly topSpeed = 94;
   private readonly formulaDynamics: FormulaDynamics;
   private readonly lapAids = AID_KEYS.map(() => new Set<AidLevel>());
@@ -169,12 +166,11 @@ export class Game {
   private progressIndex = 0;
   private lapTravelIndex = 0;
   private nearestIndex = 0;
-  private currentSlope = 0;
+  private roadGrade = 0;
   private checkpoint = 0;
   private countdown = 3.8;
   private offCourseTime = 0;
   private stuckTime = 0;
-  private lastFov = 62;
 
   constructor(canvas: HTMLCanvasElement, circuit: CircuitDefinition, carDefinition: CarDefinition, private readonly input: Input) {
     this.stage = new Stage(circuit);
@@ -187,7 +183,6 @@ export class Game {
     this.ambienceState = new AmbienceState(this.stage.crossover);
     this.hud = new HUD(this.stage, () => this.audio.sector());
     this.startPose = this.stage.startPose();
-    this.previousCarPosition = this.startPose.position.clone();
     this.car = new RaceCar(carDefinition);
     this.heading = this.startPose.heading;
     this.forward.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
@@ -276,12 +271,12 @@ export class Game {
   private applyCamera(): void {
     if (!this.onboard) return;
     this.onboard.active = this.onboardSelected;
-    this.previousCarPosition.copy(this.car.root.position);
     this.camera.near = this.onboardSelected ? .035 : .1;
-    this.lastFov = this.camera.fov = this.onboardSelected ? onboardFov(this.camera.aspect) : this.running ? 55 : 62;
+    this.camera.fov = this.onboardSelected ? onboardFov(this.camera.aspect) : 62;
     this.camera.updateProjectionMatrix();
-    if (this.onboardSelected || this.running) this.updateCamera(0, false, true);
+    if (this.onboardSelected || this.running) this.updateCamera(0, true);
     else this.briefingCamera();
+    this.speedEffect.resetMotion();
     this.render();
   }
 
@@ -378,7 +373,7 @@ export class Game {
     const offroad = this.dynamicsInput.offroad;
     const sampleCount = this.stage.samples.length - 1;
     const surface = this.stage.roadSurfaceAt(this.car.root.position, this.nearestIndex);
-    this.currentSlope = surface.slope;
+    this.roadGrade = Math.tan(surface.slope) * surface.tangent.dot(this.forward);
     this.car.root.position.y = surface.height + 0.345;
     this.car.root.rotation.y = this.heading;
     this.updateSun();
@@ -472,7 +467,7 @@ export class Game {
     this.hud.update(this.hudTelemetry);
     this.overlay.update(motion, dt);
 
-    this.updateCamera(dt, motion.braking || this.dynamicsInput.drive < 0);
+    this.updateCamera(dt);
     if (this.checkpoint === this.stage.checkpointIndices.length && this.raceStarted) {
       this.finish();
       return;
@@ -621,7 +616,7 @@ export class Game {
     required<HTMLButtonElement>("#failure-restart-button").focus();
   }
 
-  private updateCamera(dt: number, braking: boolean, snap = false): void {
+  private updateCamera(dt: number, snap = false): void {
     const yaw = this.input.controls.lookYaw;
     if (yaw !== this.lookYaw) {
       this.lookYaw = yaw;
@@ -639,35 +634,10 @@ export class Game {
       );
       return;
     }
-    // Carry the camera through the car's translation before smoothing its
-    // orientation. Without this feed-forward step, lerp lag grows with speed
-    // and makes the car appear progressively smaller.
-    this.cameraTravel.copy(this.car.root.position).sub(this.previousCarPosition);
-    this.camera.position.add(this.cameraTravel);
-    this.previousCarPosition.copy(this.car.root.position);
-
-    const speedEffect = MathUtils.smoothstep(Math.abs(this.speed), 32, this.topSpeed);
-    const chaseDistance = 6.95 + speedEffect * .85 - Math.max(0, -this.longitudinalG) * 0.08;
-    this.viewDirection.copy(this.forward).applyAxisAngle(this.camera.up, yaw);
-    this.cameraGoal.copy(this.car.root.position).addScaledVector(this.viewDirection, -chaseDistance);
-    this.cameraGoal.y += 2.65;
-    if (!yaw) {
-      this.right.set(-this.forward.z, 0, this.forward.x);
-      this.cameraGoal.addScaledVector(this.right, -this.slipAngle * 1.4);
-    }
-    const follow = snap ? 1 : 1 - Math.exp(-(braking ? 5.2 : 8.4) * dt);
-    this.camera.position.lerp(this.cameraGoal, follow);
-    this.lookGoal.copy(this.car.root.position).addScaledVector(this.viewDirection, 10.5);
-    this.lookGoal.y += Math.sin(this.currentSlope) * Math.cos(yaw) * 6.5 - 1.07;
-    this.camera.lookAt(this.lookGoal);
-    this.camera.rotateZ(-this.lateralG * 0.0035);
-    const targetFov = 55 + speedEffect * 9;
-    const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 3);
-    if (Math.abs(nextFov - this.lastFov) > 0.001) {
-      this.camera.fov = nextFov;
-      this.lastFov = nextFov;
-      this.camera.updateProjectionMatrix();
-    }
+    this.chaseCamera.update(
+      this.camera, this.car.root.position, this.heading, yaw, this.roadGrade,
+      this.formulaDynamics.result, dt, snap,
+    );
   }
 
   private finish(): void {
@@ -748,6 +718,7 @@ export class Game {
   private readonly resize = (): void => {
     this.camera.aspect = innerWidth / innerHeight;
     if (this.onboardSelected) this.camera.fov = onboardFov(this.camera.aspect);
+    else if (this.running) this.chaseCamera.updateProjection(this.camera, this.lookYaw);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.speedEffect.resize();

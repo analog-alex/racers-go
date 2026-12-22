@@ -47,7 +47,7 @@ Analog controller triggers apply independent pressure. The default 10% steering 
 
 Use ZR for throttle, ZL for braking, A + ZR for reverse, X for the camera, + for pause and B to select. The direct Switch connection reports ZL and ZR as on/off buttons.
 
-T-cam is the default view in a new tab. Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
+Chase is the default view in a new tab. Press **C** on the grid, during a lap or while paused to switch views. The briefing also has a camera button. Each car has a left-offset T-cam with working mirrors and steering-wheel telemetry. The camera follows the chassis while the helmet reacts to steering, acceleration, braking and surface vibration. The selection lasts for the browser tab, including restarts.
 
 ## Driving physics
 
