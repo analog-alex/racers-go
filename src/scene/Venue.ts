@@ -101,6 +101,22 @@ class Scenery {
     this.box(size * 0.24, size * 0.66, 0, size * 0.36, size * 0.41, size * 0.37, color, 0.5, 0, this.crown);
   }
 
+  // Smaller overlapping crowns break up the silhouette at passing distance.
+  // Reuse the distant trees' instance batches, including their shadows.
+  tracksideTree(p: Vector3, height: number, color: number, random: () => number) {
+    this.setFrame(p, random() * Math.PI * 2);
+    this.box(0, height * 0.3 - 0.15, 0, 0.48, height * 0.6, 0.48, 0x473a2d);
+    const width = height * (0.18 + random() * 0.13);
+    this.box(0, height * 0.71, 0, width, height * 0.36, width, color, 0, 0, this.crown);
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2.4;
+      const r = width * (0.54 + random() * 0.26);
+      const y = height * (0.35 + i * 0.064 + random() * 0.06);
+      this.box(Math.sin(angle) * r, y, Math.cos(angle) * r, r, height * 0.19, r,
+        color, random(), angle, this.crown);
+    }
+  }
+
   flush(stage: Stage) {
     for (const { geometry, matrices, colors } of this.cells.values()) {
       const mesh = new InstancedMesh(geometry, this.material, matrices.length);
@@ -668,6 +684,7 @@ export function buildVenue(stage: Stage) {
       s.box(0, -origin.y / 2 - 0.075, 0, 17.2, origin.y + 0.25, 60, steel);
     }
     grandstand(s, panel, stage, origin, standYaw, side, 60, crowd);
+    exclusions.push({ center: origin, radius: 39 });
   }
 
   const lamps: MeshStandardMaterial[] = [];
@@ -802,6 +819,27 @@ export function buildVenue(stage: Stage) {
     p.x += Math.sin(angle) * 0.18;
     p.z += Math.cos(angle) * 0.18;
     panel(circuitBoard, p, angle, 18.9, 1.8);
+    exclusions.push({ center: p, radius: 16 });
+  }
+
+  // Bring patches of woodland up behind the fences on fast sections. Leave
+  // the pits, stands, boards and crossover clear, including adjacent legs.
+  const woods = japan
+    ? [[39, 72], [122, 196], [223, 262], [299, 339], [368, 454], [474, 552], [600, 635]]
+    : [[37, 68], [88, 125], [177, 229], [269, 333], [385, 416], [478, 548], [580, 616]];
+  const foliage = japan ? [0x234e38, 0x36592d, 0x183f31, 0x49713a] : [0x354d24, 0x53692c, 0x234427, 0x647634];
+  for (const [start, end] of woods) {
+    for (const side of [-1, 1]) {
+      for (let i = start; i <= end; i++) {
+        if (random() < 0.12) continue;
+        const p = point(i, side * (38 + random() * 11), 0, random() * 4 - 2);
+        p.y = 0;
+        if (stage.trackClearance(p, 0, -1) < 37 || overlapsPit(p, 10)) continue;
+        if (exclusions.some(zone => zone.center.distanceToSquared(p) < zone.radius ** 2)) continue;
+        const color = foliage[Math.floor(random() * foliage.length)];
+        s.tracksideTree(p, 9 + random() * 10, color, random);
+      }
+    }
   }
 
   const signs = [150, 100, 50].map((n) =>

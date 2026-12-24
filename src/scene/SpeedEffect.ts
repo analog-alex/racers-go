@@ -92,33 +92,60 @@ const fragmentShader = /* glsl */ `
     return max(outside, 1.0 - smoothstep(0.004, 0.026, local.y - ground));
   }
 
-  vec2 shutterSpan(float depth, float z, vec2 size) {
+  // Differentiate XY/W at the current pixel. Both components matter:
+  // streaks fan out from the vanishing point and swing as the car turns.
+  vec2 travelAt(vec4 clip) {
+    vec4 prev = toPreviousClip * clip;
+    return (prev.xy - clip.xy * prev.w) * (0.5 * shutter);
+  }
+
+  vec2 shutterSpan(float depth, float z, vec2 size, out float trackside) {
+    trackside = 0.0;
     vec2 p = vUv * 2.0 - 1.0;
     float sides = smoothstep(0.32, 0.90, abs(p.x));
     float road = onboard ? 0.0 : smoothstep(0.02, 0.76, -p.y);
     float mask = max(sides, road);
-    if (shutter == 0.0 || mask == 0.0 || depth == 1.0) return vec2(0.0);
+    if (shutter == 0.0 || mask == 0.0) return vec2(0.0);
 
     vec4 clip = vec4(p, depth * 2.0 - 1.0, 1.0);
     mask *= scenery(clip, z);
     if (mask == 0.0) return vec2(0.0);
 
-    // Differentiate XY/W at the current pixel. Both components matter:
-    // streaks fan out from the vanishing point and swing as the car turns.
-    vec4 prev = toPreviousClip * clip;
-    vec2 travel = (prev.xy - p * prev.w) * (0.5 * shutter);
+    // Let nearby crowns sweep over gaps showing hills or sky. Borrow motion
+    // only from a nearer surface along the projected path of a passing tree.
+    if (z > 70.0 && sides > 0.0) {
+      float treeDepth = (1.0 - nearPlane / 45.0) / (1.0 - nearPlane / farPlane);
+      vec2 probe = travelAt(vec4(p, treeDepth * 2.0 - 1.0, 1.0)) * sides * 0.65;
+      float edge = min(texture2D(sceneDepth, vUv + probe).r, texture2D(sceneDepth, vUv - probe).r);
+      float edgeZ = distanceAt(edge);
+      if (edgeZ > 12.0 && edgeZ < min(z, 120.0) && (clipToCar * clip).y * edgeZ > 0.0) {
+        z = edgeZ;
+        clip.z = edge * 2.0 - 1.0;
+      }
+    }
+    if (clip.z == 1.0) return vec2(0.0);
+
+    // A longer peripheral exposure above the verge keeps the road, wheels
+    // and distant braking targets on their original shutter.
+    float height = (clipToCar * clip).y * z;
+    trackside = smoothstep(0.6, 3.5, height) * smoothstep(12.0, 22.0, z)
+      * (1.0 - smoothstep(80.0, 150.0, z)) * smoothstep(0.32, 0.64, abs(p.x));
+    vec2 travel = travelAt(clip) * (1.0 + trackside);
+    mask = max(mask, trackside);
     vec2 delta = travel * size;
     float limit = min(0.21 * size.y, 240.0);
     return mask * travel * inversesqrt(1.0 + dot(delta, delta) / (limit * limit));
   }
 
-  vec3 expose(vec3 center, float depth) {
+  vec3 expose(vec3 center, float depth, out vec4 sky) {
+    sky = vec4(0.0);
     float z = distanceAt(depth);
     vec2 size = vec2(textureSize(frame, 0));
-    vec2 span = shutterSpan(depth, z, size);
+    float trackside;
+    vec2 span = shutterSpan(depth, z, size, trackside);
     float pixels = length(span * size);
     vec3 sharp = pixels < 2.0 ? smoothEdges(center) : center;
-    if (pixels < 0.5) return sharp;
+    if (pixels <= 0.5) return sharp;
 
     // Centred shutter with soft ends. Stratify long trails using a stable
     // pixel phase so repeating fence posts don't form a row of ghosts.
@@ -135,22 +162,36 @@ const fragmentShader = /* glsl */ `
       float sampleZ = distanceAt(sampleDepth);
       // Reject unrelated surfaces, especially cockpit silhouettes against the road.
       float separation = abs(sampleZ - z) / max(sampleZ, z);
-      float weight = (1.0 - smoothstep(0.12, 0.4, separation)) * (1.0 - smoothstep(0.3, 0.5, abs(t)));
+      // Allow gaps between branches to contribute, but never pull nearby
+      // cockpit geometry into the treeline.
+      float visibility = 1.0 - smoothstep(0.12, 0.4, separation);
+      visibility = mix(visibility, 1.0, trackside * smoothstep(11.0, 16.0, sampleZ));
+      float weight = visibility * (1.0 - smoothstep(0.3, 0.5, abs(t)));
       weight *= scenery(vec4(vec3(uv, sampleDepth) * 2.0 - 1.0, 1.0), sampleZ);
-      sum += texture2D(frame, uv).rgb * weight;
+      vec3 color = texture2D(frame, uv).rgb;
+      if (sampleDepth == 1.0) sky += vec4(color, 1.0) * weight;
+      else sum += color * weight;
       total += weight;
     }
     if (total < 0.001) return sharp;
-    return mix(sharp, sum / total, smoothstep(0.5, 2.0, pixels));
+    float blend = smoothstep(0.5, 2.0, pixels);
+    sky *= blend / total;
+    sum *= blend / total;
+    if (depth == 1.0) sky += vec4(sharp, 1.0) * (1.0 - blend);
+    else sum += sharp * (1.0 - blend);
+    return sum / max(1.0 - sky.a, 0.001);
   }
 
   void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float depth = texelFetch(sceneDepth, pixel, 0).r;
-    gl_FragColor = vec4(expose(texelFetch(frame, pixel, 0).rgb, depth), 1.0);
-    // The sky is an sRGB background and leaves depth at the clear value.
-    if (depth < 1.0) {
+    vec4 sky;
+    gl_FragColor = vec4(expose(texelFetch(frame, pixel, 0).rgb, depth, sky), 1.0);
+    // The sky texture is already display-referred. Composite its share of
+    // the exposure after tone mapping the foreground, in linear light.
+    if (depth < 1.0 || sky.a > 0.0) {
       #include <tonemapping_fragment>
+      gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - sky.a) + sky.rgb;
     }
     #include <colorspace_fragment>
   }

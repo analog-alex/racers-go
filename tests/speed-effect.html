@@ -14,12 +14,19 @@
   const scene = new Scene();
   const camera = new PerspectiveCamera(60, 1, 0.035, 2400);
   const bars = new Mesh(new PlaneGeometry(500, 500), new ShaderMaterial({
-    uniforms: { diagonal: { value: false }, horizontal: { value: false } },
+    uniforms: { diagonal: { value: false }, horizontal: { value: false }, canopy: { value: false } },
     vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform bool horizontal;
       uniform bool diagonal;
+      uniform bool canopy;
       void main() {
+        // A white silhouette with gaps revealing the black sky at clear depth.
+        if (canopy) {
+          if (mod(gl_FragCoord.x, 40.0) < 20.0) discard;
+          gl_FragColor = vec4(1.0);
+          return;
+        }
         float x = horizontal ? gl_FragCoord.y : gl_FragCoord.x;
         if (diagonal) x += gl_FragCoord.y;
         gl_FragColor = vec4(vec3(step(4.0, mod(x, 8.0))), 1.0);
@@ -83,6 +90,26 @@
       }
       assert(Math.min(left, right) > width * height * 0.04, "Missing side blur");
       assert(bottom > width * height * 0.045, "Missing vertical travel under chase car");
+
+      bars.material.uniforms.canopy.value = true;
+      const still = capture(0, { depth: 45 });
+      for (const onboard of [true, false]) {
+        const moving = capture(1, { depth: 45, onboard });
+        const distant = capture(1, { depth: 180, onboard });
+        let spill = 0, fade = 0;
+        const y = Math.floor(height * 0.8);
+        for (let x = 0; x < width; x++) {
+          const i = 4 * (y * width + x);
+          const side = Math.abs((x + 0.5) / width - 0.5);
+          if (side < 0.16) assert(moving[i] === still[i], "Canopy blurred across the racing line");
+          if (side < 0.36) continue;
+          if (still[i] === 0 && moving[i] > 30) spill++;
+          if (still[i] === 255 && moving[i] < 235) fade++;
+          if (still[i] === 0) assert(distant[i] === 0, "Distant silhouette smeared across the sky");
+        }
+        assert(spill > 0 && fade > 0, "Motion must cross both sides of passing treetops");
+      }
+      bars.material.uniforms.canopy.value = false;
     }
     result.textContent = "PASS";
   } catch (error) {

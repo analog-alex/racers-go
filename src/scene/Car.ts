@@ -10,14 +10,13 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CarDefinition } from "../core/Cars";
 import { rigRearWing } from "./RearWing";
-import { mountHardware, paintTyre, rigSuspension, wheelDeflector, wheelHardware } from "./Wheels";
+import { mountHardware, paintTyre, rigSuspension, wheelHardware } from "./Wheels";
 import { HUBS, type Hub } from "../core/WheelDynamics";
 import type { VehicleFrame } from "../core/FormulaDynamics";
 
 // The garage and race share immutable buffers and materials for the page lifetime.
 interface CarTemplate {
   scene: Group;
-  deflector: Group;
   hardware: ReturnType<typeof wheelHardware>;
 }
 
@@ -37,7 +36,7 @@ function template(car: CarDefinition): Promise<CarTemplate> {
     const front = scene.getObjectByName("GEO-FrontR")!;
     const rear = scene.getObjectByName("GEO-RearR")!;
     rigSuspension(chassis, front.position.z, rear.position.z);
-    return { scene, deflector: wheelDeflector(front.userData.radius), hardware: wheelHardware(front, rear) };
+    return { scene, hardware: wheelHardware(front, rear) };
   });
   templates.set(car.modelPath, pending);
   pending.catch(() => templates.delete(car.modelPath));
@@ -91,7 +90,7 @@ export class RaceCar {
   }
 
   async load(): Promise<void> {
-    const { scene, deflector, hardware } = await template(this.definition);
+    const { scene, hardware } = await template(this.definition);
     if (this.disposed || this.wheels.length) return;
     const model = scene.clone();
     this.chassis.add(model.getObjectByName("GEO-Chassis")!, model.getObjectByName("GEO-ExteriorCockpit")!);
@@ -112,15 +111,12 @@ export class RaceCar {
       this.ground.add(axle);
       const { x, z } = axle.position;
       this.hubs.push({ x, z, radius: wheel.userData.radius });
-      this.shafts.push(mountHardware(hardware, axle, wheel, id.startsWith("Front")));
-      this.tyreMaterials.push(paintTyre(wheel, this.angularSpeeds[this.wheels.length]));
+      const front = id.startsWith("Front");
+      this.shafts.push(mountHardware(hardware, axle, wheel, front));
+      const geometry = front ? hardware.frontTyre : hardware.rearTyre;
+      this.tyreMaterials.push(paintTyre(wheel, this.angularSpeeds[this.wheels.length], geometry));
       this.wheels.push(wheel);
-      if (id.startsWith("Front")) {
-        const cover = deflector.clone();
-        cover.scale.x = Math.sign(axle.position.x);
-        axle.add(cover);
-        this.frontWheels.push(axle);
-      }
+      if (front) this.frontWheels.push(axle);
     }
   }
 

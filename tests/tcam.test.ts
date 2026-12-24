@@ -1,7 +1,25 @@
 import { expect, test } from "bun:test";
 import { Mesh, Object3D, PerspectiveCamera, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { aimCameraMount, cameraMount, HelmetMotion, onboardFov } from "../src/scene/TCam";
+import { aimCameraMount, cameraMount, configureHalo, HelmetMotion, onboardFov } from "../src/scene/TCam";
+
+test("Crownwell keeps the deck and helmet but removes the onboard halo and its mounts", async () => {
+  const bytes = await Bun.file("public/models/tcam.glb").arrayBuffer();
+  const { scene } = await new GLTFLoader().parseAsync(bytes, "");
+  const visible = (name: string) => {
+    const materials: string[] = [];
+    scene.getObjectByName(name)!.traverseVisible(part => {
+      if (part instanceof Mesh) materials.push(part.material.name);
+    });
+    return materials.sort();
+  };
+  const helmet = visible("Helmet");
+  configureHalo(scene, "formula");
+  expect(visible("Halo")).toEqual(["Carbon", "Deck paint"]);
+  expect(visible("Helmet")).toEqual(helmet);
+  configureHalo(scene, "rosso-corsa");
+  expect(visible("Halo")).toEqual(["Carbon", "Deck paint", "Halo paint", "Halo support", "Seal", "Titanium"]);
+});
 
 test("the T-cam frames the halo and helmet below the racing line", async () => {
   const bytes = await Bun.file("public/models/tcam.glb").arrayBuffer();
