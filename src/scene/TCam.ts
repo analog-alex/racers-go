@@ -71,10 +71,30 @@ function livery(width: number, height: number, draw: (ctx: CanvasRenderingContex
   return texture;
 }
 
-export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
-  const number = CARS[id].code.slice(-2);
+const white = "#fffdf2";
+
+export function configureHalo(model: Group, id: CarId) {
+  // The Halo node also contains the painted deck and its carbon lining.
+  // Scope the fasteners and seal to this node so the helmet seal stays visible.
+  const hasHalo = id !== "formula";
+  model.getObjectByName("Halo")!.traverse(part => {
+    if (!(part instanceof Mesh)) return;
+    const material = part.material;
+    if (["Halo paint", "Halo support", "Seal", "Titanium"].includes(material.name)) {
+      part.visible = hasHalo;
+    }
+    if (hasHalo && id !== "retro-force" && material.name === "Halo support") {
+      material.color.set(liveries[id].team);
+      material.metalness = 0;
+      material.roughness = 0.32;
+    }
+  });
+  return hasHalo;
+}
+
+function haloLivery(id: CarId, chassis: Group, number: string) {
   const name = CARS[id].name.toUpperCase().replace("-", "–");
-  const { team, stripe, helmet, initials, teamName, sponsors } = liveries[id];
+  const { team, stripe, teamName, sponsors } = liveries[id];
   const prints = new Map<string, CanvasImageSource>();
   chassis.traverse(part => {
     if (part instanceof Mesh && part.material.map) {
@@ -82,23 +102,17 @@ export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
     }
   });
   const [left, right, center] = sponsors.map(name => prints.get("Livery " + name));
-  const whiteHalo = id === "formula";
-  const white = "#fffdf2";
-
-  const halo = livery(4096, 512, (ctx) => {
-    const ink = whiteHalo ? team : white;
+  return livery(4096, 512, (ctx) => {
     ctx.translate(2048, 0);
-    ctx.fillStyle = whiteHalo ? "#ffffff" : team;
+    ctx.fillStyle = team;
     ctx.fillRect(-2048, 0, 4096, 512);
-    if (!whiteHalo) {
-      ctx.fillStyle = "#0a101a";
-      ctx.fillRect(-2048, 316, 4096, 196);
-    }
+    ctx.fillStyle = "#0a101a";
+    ctx.fillRect(-2048, 316, 4096, 196);
     ctx.fillStyle = stripe;
     for (const y of [26, 42, 309]) ctx.fillRect(-2048, y, 4096, 6);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = ink;
+    ctx.fillStyle = white;
     ctx.font = "italic 800 117px Arial, sans-serif";
     for (const side of [-1, 1]) {
       ctx.fillText(name, side * 386, 193, 424);
@@ -111,7 +125,7 @@ export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
       }
       ctx.fillStyle = stripe;
       for (let i = 0; i < 3; i++) ctx.fillRect(side * (616 + i * 13), 48, 7 * side, 261);
-      ctx.fillStyle = ink;
+      ctx.fillStyle = white;
     }
     ctx.font = "bold 84px Arial, sans-serif";
     for (const side of [-1, 1]) {
@@ -127,18 +141,23 @@ export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
     ctx.closePath();
     ctx.fillStyle = stripe;
     ctx.fill();
-    ctx.strokeStyle = ink;
+    ctx.strokeStyle = white;
     ctx.lineWidth = 9;
     ctx.stroke();
     ctx.fillStyle = team;
     ctx.font = "italic 900 159px Arial, sans-serif";
     ctx.fillText(number, -5, 178, 153);
   });
+}
+
+export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
+  const number = CARS[id].code.slice(-2);
+  const { team, stripe, helmet, initials } = liveries[id];
 
   // Planar UVs across the crown keep the racing number legible at the pole.
   const crown = livery(1024, 1024, (ctx) => {
     ctx.translate(512, 512);
-    ctx.fillStyle = whiteHalo ? white : team;
+    ctx.fillStyle = id === "formula" ? white : team;
     ctx.fillRect(-512, -512, 1024, 1024);
     // A compact roundel, interrupted by swept wing stripes on both sides.
     ctx.translate(0, -82);
@@ -219,15 +238,11 @@ export function decorateCockpit(model: Group, id: CarId, chassis: Group) {
     }
   });
 
-  const maps: Record<string, CanvasTexture> = { "Helmet paint": crown, "Halo paint": halo, "Deck paint": deck };
+  const maps: Record<string, CanvasTexture> = { "Helmet paint": crown, "Deck paint": deck };
+  if (configureHalo(model, id)) maps["Halo paint"] = haloLivery(id, chassis, number);
   model.traverse((part) => {
     if (!(part instanceof Mesh)) return;
     const material = part.material;
-    if (id !== "retro-force" && material.name === "Halo support") {
-      material.color.set(whiteHalo ? "#ffffff" : team);
-      material.metalness = 0;
-      material.roughness = 0.32;
-    }
     if (maps[material.name]) {
       material.map = maps[material.name];
       material.color.setHex(0xffffff);

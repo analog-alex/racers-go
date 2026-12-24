@@ -541,19 +541,22 @@ def formula(name):
     # Swap the exterior driver and halo for the detailed onboard assembly.
     shell = parts.copy()
     parts.clear()
+    has_halo = name != 'formula-car'
     halo = carbon if body == black else body
     oval((0,.619,-.08),(.253,.088,.443),carbon)
     oval((0,.68,.007),(.145,.159,.156),trim if modern else teal)
     oval((0,.72,-.03),(.147,.063,.149),visor)
     oval((0,.778,.005),(.13,.072,.135),accent if swept else ivory)
     for s in [-1,1]:
-        path = [(0,.783,-.444),(.164*s,.803,-.369),(.25*s,.805,-.234),(.282*s,.797,.067),(.24*s,.737,.285)]
-        for a,b in zip(path,path[1:]):
-            rod(a,b,.026,halo)
+        if has_halo:
+            path = [(0,.783,-.444),(.164*s,.803,-.369),(.25*s,.805,-.234),(.282*s,.797,.067),(.24*s,.737,.285)]
+            for a,b in zip(path,path[1:]):
+                rod(a,b,.026,halo)
         rod((s*.25,.55,-.482),(s*.47,.674,-.394),.017,carbon)
         box((s*.484,.685,-.39),(.166,.072,.084),accent,.026)
         box((s*.484,.683,-.345),(.13,.045,.009),steel,.003)
-    rod((0,.61,-.459),(0,.787,-.443),.024,halo)
+    if has_halo:
+        rod((0,.61,-.459),(0,.787,-.443),.024,halo)
     bundle('ExteriorCockpit')
     parts.extend(shell)
     spokes = {'formula-car':12, 'retro-force':7, 'rosso-corsa':5, 'silver-arc':10, 'blue-shift':8}[name]
