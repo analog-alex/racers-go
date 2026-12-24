@@ -127,7 +127,7 @@ export function paintTyre(wheel: Object3D, speed: { value: number }, geometry: L
     shader.fragmentShader = rubberShader + shader.fragmentShader.replace(
       "#include <color_fragment>",
       `#include <color_fragment>
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.73, 0.60), sidewallPaint());`,
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.66, 0.006), sidewallPaint());`,
     ).replace(
       "#include <opaque_fragment>",
       `vec2 scuff = texture2D(rubberGrain, vSurface.xy).rg - 0.5;

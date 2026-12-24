@@ -51,7 +51,7 @@ Chase is the default view in a new tab. Press **C** on the grid, during a lap or
 
 ## Driving physics
 
-The engine drives the rear wheels through an automatic clutch, eight-speed gearbox and open differential. Each tire can grip, slip or lock independently. Hard braking can lock the fronts and reduce steering authority. Release the brake to let them roll again. The pale sidewall marks follow each wheel, so they stop blurring when that wheel locks.
+The engine drives the rear wheels through an automatic clutch, eight-speed gearbox and open differential. Each tire can grip, slip or lock independently. Hard braking can lock the fronts and reduce steering authority. Release the brake to let them roll again. The yellow sidewall marks follow each wheel, so they stop blurring when that wheel locks.
 
 Each tire shares its grip between acceleration, braking and cornering. Uneven grip can rotate the car under braking. Independent springs and dampers respond to load transfer, kerbs and changes in elevation.
 
