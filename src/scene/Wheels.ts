@@ -1,15 +1,79 @@
 import {
-  BufferAttribute, ExtrudeGeometry, Group, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial,
-  Object3D, Path, Shape, ShapeGeometry, Vector2,
+  BufferAttribute, DataTexture, ExtrudeGeometry, Group, LatheGeometry, LinearFilter, LinearMipmapLinearFilter,
+  Mesh, MeshStandardMaterial, Object3D, Path, RGFormat, RepeatWrapping, Shape, ShapeGeometry, Vector2,
 } from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { randomSource } from "./Light";
+
+// Revolve one section about the axle. Each channel has a rolled lip, sloping
+// walls and a recessed floor. Store the cavity shading along the section in V.
+function groovedTyre(radius: number, halfWidth: number, rim: number) {
+  const pitch = (halfWidth - 0.02) / 2.5;
+  // Distance from centre, radius, light reaching the rubber.
+  const half = [[0, radius, 1]];
+  for (const centre of [0.5 * pitch, 1.5 * pitch]) {
+    half.push(
+      [centre - 0.010, radius, 1],
+      [centre - 0.006, radius - 0.001, 0.86],
+      [centre - 0.003, radius - 0.006, 0.48],
+      [centre + 0.003, radius - 0.006, 0.48],
+      [centre + 0.006, radius - 0.001, 0.86],
+      [centre + 0.010, radius, 1],
+    );
+  }
+  half.push(
+    [halfWidth - 0.035, radius, 1],
+    [halfWidth - 0.022, radius - 0.002, 0.96],
+    [halfWidth - 0.012, radius - 0.007, 0.85],
+    [halfWidth - 0.006, radius - 0.015, 0.63],
+    [halfWidth - 0.004, radius - 0.026, 0.52],
+    [halfWidth - 0.002, radius - 0.031, 0.46],
+    [halfWidth - 0.003, radius - 0.035, 0.38],
+    [halfWidth, radius - 0.055, 0.5],
+    [halfWidth - 0.003, rim + 0.029, 0.5],
+    [halfWidth - 0.009, rim + 0.015, 0.38],
+    [halfWidth - 0.009, rim + 0.009, 0.55],
+    [halfWidth - 0.014, rim - 0.005, 0.28],
+  );
+  const profile = half.slice(1).reverse().map(([x, r, shade]) => [-x, r, shade]).concat(half);
+  const geometry = new LatheGeometry(profile.map(([x, r]) => new Vector2(r, x)), 80);
+  geometry.rotateZ(-Math.PI / 2);
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setY(i, profile[i % profile.length][2]);
+  return geometry;
+}
+
+// Fine scuffing stretches in the direction of travel. Share the same tile
+// across both axles and use mipmaps to keep distant wheels stable.
+function rubberGrain() {
+  const random = randomSource(91);
+  const size = 256;
+  const data = new Uint8Array(size * size * 2);
+  for (let x = 0; x < size; x++) {
+    const streak = random();
+    for (let y = 0; y < size; y++) {
+      const i = (y * size + x) * 2;
+      data[i] = streak * 60 + random() * 195;
+      data[i + 1] = streak * 255; // Only the circumferential wear survives at speed.
+    }
+  }
+  const tile = new DataTexture(data, size, size, RGFormat);
+  tile.wrapS = tile.wrapT = RepeatWrapping;
+  tile.generateMipmaps = true;
+  tile.minFilter = LinearMipmapLinearFilter;
+  tile.magFilter = LinearFilter;
+  tile.needsUpdate = true;
+  return tile;
+}
+const grain = rubberGrain();
 
 // Integrate the painted arc over the angle swept during the exposure.
 // Taking the difference of two integrals handles gaps and the 2π seam without
 // sampling multiple frames. Limit the shutter to 80% of a repeat so there's
 // still some contrast in the streaks at high RPM.
-const stripe = /* glsl */ `
+const rubberShader = /* glsl */ `
   varying vec3 vTyre;
+  varying vec3 vSurface;
+  uniform sampler2D rubberGrain;
   uniform float tyreRadius;
   uniform float angularSpeed;
 
@@ -28,14 +92,14 @@ const stripe = /* glsl */ `
     float span = clamp(max(sweep, pixel), 0.001, 1.0);
     float paint = (paintedLength(phase + span * 0.5) - paintedLength(phase - span * 0.5)) / span;
 
-    float distanceToBand = abs(tyreRadius - vTyre.z - 0.026);
+    float distanceToBand = abs(tyreRadius - vTyre.z - 0.055);
     float feather = clamp(fwidth(vTyre.z), 0.0001, 0.006) + 0.009 * sweep;
     float band = 1.0 - smoothstep(0.009 - feather, 0.009 + feather, distanceToBand);
     return band * paint;
   }
 `;
 
-export function paintTyre(wheel: Object3D, speed: { value: number }) {
+export function paintTyre(wheel: Object3D, speed: { value: number }, geometry: LatheGeometry) {
   // The exporter batches the old solid rings and lettering into one accent mesh.
   const trim = wheel.children.find((part) => part instanceof Mesh && ["Porcelain", "Signal"].includes(part.material.name));
   const tyre = wheel.children.find((part) => part instanceof Mesh && part.material.name === "Rubber");
@@ -44,69 +108,35 @@ export function paintTyre(wheel: Object3D, speed: { value: number }) {
   }
   if (trim) trim.visible = false;
   const material = tyre.material.clone();
+  tyre.geometry = geometry;
+  material.color.setHex(0x414145);
+  material.roughness = 0.78;
   tyre.material = material;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.rubberGrain = { value: grain };
     shader.uniforms.angularSpeed = speed;
     shader.uniforms.tyreRadius = { value: wheel.userData.radius };
-    shader.vertexShader = `varying vec3 vTyre;\n` + shader.vertexShader.replace(
+    shader.vertexShader = `varying vec3 vTyre, vSurface;\nuniform float tyreRadius;\n` + shader.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nvTyre = vec3(position.yz, length(position.yz));",
+      `#include <begin_vertex>
+      vTyre = vec3(position.yz, length(position.yz));
+      // Continue the grain around the shoulder without stretching it down the sidewall.
+      float shoulder = max(0.0, tyreRadius - vTyre.z - 0.012);
+      vSurface = vec3(2.0 * (position.x + sign(position.x) * shoulder), uv.x, uv.y);`,
     );
-    shader.fragmentShader = stripe + shader.fragmentShader.replace(
+    shader.fragmentShader = rubberShader + shader.fragmentShader.replace(
       "#include <color_fragment>",
-      "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.66, 0.006), sidewallPaint());",
+      `#include <color_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.73, 0.60), sidewallPaint());`,
+    ).replace(
+      "#include <opaque_fragment>",
+      `vec2 scuff = texture2D(rubberGrain, vSurface.xy).rg - 0.5;
+      float wear = mix(0.45 * scuff.r, 0.23 * scuff.g, smoothstep(0.0, 25.0, angularSpeed));
+      outgoingLight *= vSurface.z * (1.0 + wear);
+      #include <opaque_fragment>`,
     );
   };
   return material;
-}
-
-// All cars use the same 310 mm front slick. Build the right-hand deflector
-// in the wheel's local frame, then mirror it on the left steering pivot.
-export function wheelDeflector(radius: number) {
-  const deflector = new Group();
-  deflector.name = "Wheel deflector";
-  const carbon = new MeshStandardMaterial({ color: 0x151d29, metalness: 0.32, roughness: 0.32 });
-
-  // Concentric arcs keep the section a constant thickness as it turns from
-  // the upright onto the tread. The bevel ends at the tyre centreline.
-  const bendX = -0.117, bendY = radius - 0.042;
-  const profile = new Shape();
-  profile.moveTo(-0.181, -0.03);
-  profile.quadraticCurveTo(-0.181, 0.14, -0.181, bendY);
-  profile.absarc(bendX, bendY, 0.064, Math.PI, Math.PI / 2, true);
-  // Sweep the free edge up from the shoulder, tangent to the bend.
-  const tipRise = 0.011;
-  profile.quadraticCurveTo(-0.06, radius + 0.022, -0.002, radius + 0.022 + tipRise);
-  profile.lineTo(-0.002, radius + 0.013 + tipRise);
-  profile.quadraticCurveTo(-0.06, radius + 0.013, bendX, radius + 0.013);
-  profile.absarc(bendX, bendY, 0.055, Math.PI / 2, Math.PI, false);
-  profile.quadraticCurveTo(-0.172, 0.14, -0.172, -0.03);
-  profile.closePath();
-
-  // Wrap the length of the panel around the tyre, tapering to the hub below.
-  const panel = new ExtrudeGeometry(profile, {
-    depth: 0.4, steps: 32, curveSegments: 12,
-    bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2,
-  });
-  const positions = panel.getAttribute("position");
-  for (let i = 0; i < positions.count; i++) {
-    const y = positions.getY(i), t = positions.getZ(i) / 0.4;
-    const angle = MathUtils.lerp(-0.67, 0.42, t);
-    const wrap = MathUtils.smoothstep(y, 0, bendY);
-    // Lift the trailing lip gradually over the last two thirds of the panel.
-    const lift = 0.073 * Math.max(0, (t - 1 / 3) / (2 / 3)) ** 2;
-    positions.setY(i, MathUtils.lerp(y, y * Math.cos(angle) + lift, wrap));
-    positions.setZ(i, MathUtils.lerp(-0.095 + 0.14 * t, y * Math.sin(angle), wrap));
-  }
-  // Share normals across the bend so reflections follow the whole surface.
-  panel.deleteAttribute("normal");
-  panel.deleteAttribute("uv");
-  const geometry = mergeVertices(panel, 1e-6);
-  geometry.computeVertexNormals();
-  const mesh = new Mesh(geometry, carbon);
-  mesh.castShadow = mesh.receiveShadow = true;
-  deflector.add(mesh);
-  return deflector;
 }
 
 // The GLBs batch the wishbones, steering links and pushrods by material.
@@ -141,7 +171,10 @@ export function rigSuspension(chassis: Object3D, frontZ: number, rearZ: number):
 // the gap between them, using the two rim sizes from tools/build_cars.py.
 export function wheelHardware(frontWheel: Object3D, rearWheel: Object3D) {
   const classic = frontWheel.children.some(p => p instanceof Mesh && p.material.name === "Porcelain");
-  const radius = (classic ? 0.188 : 0.226) * 0.73;
+  const rim = classic ? 0.188 : 0.226;
+  const frontTyre = groovedTyre(frontWheel.userData.radius, 0.155, rim);
+  const rearTyre = groovedTyre(rearWheel.userData.radius, 0.205, rim);
+  const radius = rim * 0.73;
   const face = new Shape();
   face.absarc(0, 0, radius, 0, 2 * Math.PI, false);
   const bore = new Path();
@@ -179,7 +212,7 @@ export function wheelHardware(frontWheel: Object3D, rearWheel: Object3D) {
     new MeshStandardMaterial({ color: 0x616776, metalness: 0.76, roughness: 0.32 }));
   shaft.name = "Half-shaft";
   shaft.castShadow = shaft.receiveShadow = true;
-  return { rotor, caliper, shaft };
+  return { rotor, caliper, shaft, frontTyre, rearTyre };
 }
 
 export function mountHardware(parts: ReturnType<typeof wheelHardware>, pivot: Group, wheel: Object3D, front: boolean) {

@@ -10,20 +10,26 @@ for(const definition of Object.values(CARS)){
  const a=new RaceCar(definition),b=new RaceCar(definition);await Promise.all([a.load(),b.load()]);
  assert(a.wheels.length===4 && a.frontWheels.length===2,definition.name+' missing wheel pivots');
  const initial=a.wheels.map(w=>w.quaternion.clone());
- const covers=a.frontWheels.map(axle=>axle.getObjectByName('Wheel deflector'));
- assert(covers.every((c,i)=>c?.parent===a.frontWheels[i] && c.scale.x===Math.sign(c.parent.position.x)),'Deflectors must mirror on the steering pivots');
- a.root.updateMatrixWorld(true);
- for(const cover of covers){
-  const bounds=new Box3().setFromObject(cover);
-  const tip=cover.scale.x<0?bounds.min.x:bounds.max.x;
-  assert(Math.abs(tip-cover.parent.position.x)<1e-6,'Cover must reach the tyre centreline');
+ const tyre=w=>w.children.find(p=>p.material?.name==='Rubber');
+ for(const [i,w] of a.wheels.entries()){
+  const {geometry,material}=tyre(w), other=tyre(b.wheels[i]);
+  assert(geometry===other.geometry,'Garage and race must share tyre geometry');
+  assert(material!==other.material,'Tyre material shared between cars');
+  const pos=geometry.getAttribute('position');
+  const half=i<2 ? .155 : .205;
+  // Sample the tread along +Z, excluding the rounded shoulders.
+  const section=[];
+  for(let j=0;j<pos.count;j++){
+   if(Math.abs(pos.getY(j))<1e-6 && pos.getZ(j)>0 && Math.abs(pos.getX(j))<half-.03)
+    section.push([pos.getX(j),pos.getZ(j)]);
+  }
+  section.sort((a,b)=>a[0]-b[0]);
+  const depth=section.map(([,r])=>w.userData.radius-r);
+  assert(Math.abs(Math.min(...depth))<1e-6,'Tread must match the rolling radius');
+  assert(depth.filter((d,j)=>d>.005 && depth[j-1]<=.005).length===4,'Expected four recessed tread grooves');
  }
- const initialCovers=covers.map(c=>c.quaternion.clone());
- const rubber=w=>w.children.find(p=>p.material?.name==='Rubber').material;
- assert(a.wheels.every((w,i)=>rubber(w)!==rubber(b.wheels[i])),'Tyre material shared between cars');
  a.update(0,0,1,0);assert(a.wheels.every((w,i)=>w.quaternion.angleTo(initial[i])<1e-6),'Stopped wheels moved');
  a.update(3,0,.1,.1);b.update(3,0,.05,.05);b.update(3,0,.05,.1);
- assert(covers.every((c,i)=>c.quaternion.angleTo(initialCovers[i])<1e-6),'Deflectors rolled with tyres');
  assert(a.wheels.every((w,i)=>w.quaternion.angleTo(b.wheels[i].quaternion)<1e-6),'Rotation depends on frame rate');
  for(let i=0;i<4;i++){const wheel=a.wheels[i];const radius=wheel.userData.radius*Math.abs(wheel.getWorldScale(new Vector3()).y);assert(Math.abs(wheel.quaternion.angleTo(initial[i])-.3/radius)<1e-6,definition.name+' wheel '+i+' rotation '+wheel.quaternion.angleTo(initial[i])+' expected '+.3/radius);}
  a.update(-3,0,.1,.2);assert(a.wheels.every((w,i)=>w.quaternion.angleTo(initial[i])<1e-6),'Reverse did not undo forward rotation');
@@ -115,7 +121,7 @@ for(const definition of Object.values(CARS)){
  a.update(drs.result.speed,0,input.dt,1,drs.result);
  assert(hinge.rotation.x===0,'DRS failed to close on braking');
  a.dispose();b.dispose();const c=new RaceCar(definition);await c.load();assert(c.wheels.length===4,'Reload after disposal failed');c.dispose();
- results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, deflectors, independent tyre blur, disc and shaft fit, physical lock and release, suspension and shaft articulation, DRS, reload PASS');
+ results.push(definition.name+': four wheels, tyre-only rolling parts, radius-based rotation, stopped/reverse motion, frame-rate independence, steering isolation, grooved tyres, independent tyre blur, disc and shaft fit, physical lock and release, suspension and shaft articulation, DRS, reload PASS');
 }
 document.getElementById('result').textContent=results.join('\n');
 }catch(error){document.getElementById('result').textContent='FAIL: '+error.message;console.error(error);}
